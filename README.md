@@ -1,5 +1,5 @@
 
-![Screenshot](app/static/mirror-wise.PNG)
+![Screenshot](static/mirror-wise.PNG)
 
 # Mirrorwise: FastAPI version
 The live board tutor with a Python FastAPI backend. Claude writes each lesson and every pen
