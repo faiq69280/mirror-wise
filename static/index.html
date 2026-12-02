@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Live board tutor</title>
+<title>Mirror Wise</title>
 <script src="api.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -63,7 +63,7 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;max-width:80ch}
 </head>
 <body>
 <div class="wrap">
-  <h1>Live board tutor</h1>
+  <h1>Mirror Wise</h1>
   <p class="sub">Pick a topic. The tutor plans a short lesson, then talks and draws it freehand on the board. Raise your hand any time to ask something, and it picks up where it left off.</p>
   <form class="topic" id="topicForm">
     <input type="text" id="topic" maxlength="160" placeholder="Why is the sky blue?" aria-label="Topic to learn" autocomplete="off">
@@ -119,18 +119,18 @@ const col=c=>INK[String(c||'').toLowerCase()]||INK.white;
 const num=(v,d,lo,hi)=>{v=Number(v);if(!isFinite(v))v=d;return Math.min(hi,Math.max(lo,v))};
 const rnd=a=>(Math.random()*2-1)*a;
 const pick=a=>a[Math.floor(Math.random()*a.length)];
-function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);(parent||ink).appendChild(e);return e}
-
+let layer=null,jobLayer=null; /* layer: where new drawings go (null = main board; a group while answering a question) */
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);(parent||jobLayer||ink).appendChild(e);return e}
 /* ---------- pen engine ---------- */
 let penPaused=false;
 function anim(ms,f){return new Promise(res=>{let t=0,last=performance.now();const step=now=>{if(!penPaused)t+=Math.max(0,now-last);last=Math.max(last,now);const k=Math.max(0,Math.min(1,t/ms));if(f)f(k);if(k<1)requestAnimationFrame(step);else res()};requestAnimationFrame(step)})}
 const jobs=[];let running=false,penTimer=0,clipN=0,epoch=0;
 let jobEpoch=0;
-function enqueue(fn){const e=epoch;jobs.push(async()=>{jobEpoch=e;if(e===epoch)await fn()});if(!running)runJobs()}
+function enqueue(fn){const e=epoch,lay=layer;jobs.push(async()=>{jobEpoch=e;jobLayer=lay;if(e===epoch)await fn()});if(!running)runJobs()}
 async function runJobs(){running=true;while(jobs.length){const fn=jobs.shift();try{await fn()}catch(err){console.warn(err)}await anim(60+Math.random()*90)}running=false;clearTimeout(penTimer);penTimer=setTimeout(()=>{if(!running)pen.setAttribute('opacity','0')},700)}
 function movePen(x,y,c){pen.setAttribute('cx',x.toFixed(1));pen.setAttribute('cy',y.toFixed(1));pen.setAttribute('fill',c);pen.setAttribute('opacity','1')}
 let items={},boxes=[];
-function reg(id,kind,b,text){if(jobEpoch!==epoch)return;const box={x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w??b.width),h:Math.round(b.h??b.height)};boxes.push(box);if(id)items[String(id).slice(0,40)]={kind,box,text:text||''}}
+function reg(id,kind,b,text){if(jobEpoch!==epoch)return;const box={x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w??b.width),h:Math.round(b.h??b.height),answer:!!jobLayer};boxes.push(box);if(id)items[String(id).slice(0,40)]={kind,box,text:text||'',answer:!!jobLayer}}
 function bboxOf(p){const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);const x=Math.min(...xs),y=Math.min(...ys);return{x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y}}
 function handify(pts,closed){if(closed)pts=[...pts,pts[0]];const out=[];for(let i=0;i<pts.length-1;i++){const[x1,y1]=pts[i],[x2,y2]=pts[i+1];const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1;const n=Math.max(1,Math.round(L/14)),bow=rnd(Math.min(4,L*.02)),nx=-dy/L,ny=dx/L;for(let s=0;s<n;s++){const t=s/n,b=Math.sin(Math.PI*t)*bow;out.push([x1+dx*t+nx*b+rnd(.6),y1+dy*t+ny*b+rnd(.6)])}}const l=pts[pts.length-1];out.push([l[0]+rnd(.8),l[1]+rnd(.8)]);return out}
 function spline(pts,closed){const n=pts.length,P=closed?[pts[n-1],...pts,pts[0],pts[1]]:[pts[0],...pts,pts[n-1]];const out=[],segs=closed?n:n-1;for(let i=0;i<segs;i++){const[a,b,c,d]=[P[i],P[i+1],P[i+2],P[i+3]];for(let s=0;s<10;s++){const t=s/10,t2=t*t,t3=t2*t;const f=k=>.5*(2*b[k]+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t2+(-a[k]+3*b[k]-3*c[k]+d[k])*t3);out.push([f(0)+rnd(.5),f(1)+rnd(.5)])}}out.push(closed?pts[0]:pts[n-1]);return out}
@@ -162,7 +162,7 @@ function runOp(o){
   case 'clear':enqueue(async()=>{await anim(380,k=>ink.style.opacity=1-k);ink.replaceChildren();ink.style.opacity=1;items={};boxes=[]});break
   }
 }
-function wipeBoard(){epoch++;gating=false;jobs.length=0;penPaused=false;ink.replaceChildren();ink.style.opacity=1;items={};boxes=[]}
+function wipeBoard(){epoch++;gating=false;layer=null;jobs.length=0;penPaused=false;ink.replaceChildren();ink.style.opacity=1;items={};boxes=[]}
 
 /* ---------- voice: one interface, three backends ---------- */
 let tts=null,backend='silent';
@@ -251,6 +251,7 @@ async function ask(){
   const q=$('#q').value.trim();if(!q){$('#qErr').textContent='Type or say your question first.';return}
   if(listening&&dict){try{await dict.stop()}catch(e){}}
   mode='answer';ui();penPaused=false;status('Thinking about your question…','wait');caption(q,'You');
+  if(!layer)layer=el('g',{'class':'answer-layer'},ink); /* answer drawings go on their own layer */
   A={chunks:[],fed:0,done:false};const my=actl=new AbortController();
   [...V.started].forEach(id=>{if(id[0]==='A')V.started.delete(id)});
   say([{id:'X'+V.gen+'h',text:'Hmm, okay.'}]);
@@ -259,8 +260,12 @@ async function ask(){
   catch(e){if(my!==actl)return;if(!A.chunks.length){A.chunks.push({say:'Sorry, I lost my train of thought there. Let’s keep going and come back to it.',draw:[],drawn:false});feedA()}}
   if(my!==actl)return;A.done=true;if(V.pending===0)onIdle();
 }
+/* wipe the answer's drawings before the lecture continues: the lecture was planned without them */
+function eraseAnswers(){const old=layer;layer=null;if(!old)return;
+  enqueue(async()=>{await anim(300,k=>old.style.opacity=1-k);old.remove();boxes=boxes.filter(b=>!b.answer);for(const k in items)if(items[k].answer)delete items[k]})}
 function resume(){
   if(L.resumeAt>=L.chunks.length&&L.done){finish();caption('Any other questions? Raise your hand, or try a new topic.');return}
+  eraseAnswers();
   mode='lecture';ui();status('Back to the lesson','live');setTimeout(()=>{if(mode==='lecture')status('Teaching','live')},2500);
   L.fed=L.resumeAt;for(let i=L.resumeAt;i<L.chunks.length;i++)V.started.delete('L'+i);feed();
 }
