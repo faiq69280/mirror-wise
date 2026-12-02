@@ -1,5 +1,5 @@
 # Mirrorwise: FastAPI version
-
+![Screenshot](static/mirror-wise.png)
 The live board tutor with a Python FastAPI backend. Claude writes each lesson and every pen
 stroke; the browser speaks it, draws it, and handles raise-hand questions and resuming.
 
