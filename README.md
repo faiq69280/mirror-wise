@@ -1,85 +1,79 @@
-# MirrorWise
+# Live board tutor: FastAPI version
 
-**One-on-one expert attention, at scale.**
+The live board tutor with a Python FastAPI backend. Claude writes each lesson and every pen
+stroke; the browser speaks it, draws it, and handles raise-hand questions and resuming.
 
-MirrorWise scales personal tutoring through AI personas. Instructors provide the expertise, personas make it scalable, and students get patient, human-like attention whenever they need it.
+## Run it
 
-The MVP targets **IELTS** preparation, with a live AI speaking examiner as the flagship. The platform is built to extend to other exams, interviews and subjects.
+You need Python 3.10+ and a Claude API key (https://platform.claude.com, API keys page).
 
-> **Status:** Pre-development. Requirements below are the current working plan and may change.
+```bash
+cd live-board-tutor-fastapi
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 
-## Core idea
-
-One-on-one tutoring is the most effective way to learn, but it doesn't scale: it's expensive, limited by a teacher's hours and tied to location. MirrorWise captures an expert's judgment and teaching style in a **persona** that can give individual attention to any number of students.
-
-There are two kinds of persona:
-
-- **Platform personas:** built by the MirrorWise team; available to everyone.
-- **Instructor personas:** built from a real teacher's materials, examples and approach; owned by the teacher.
-
-## Domain model
-
-```mermaid
-flowchart TD
-    Course --> Module --> Material["Material or test"]
-    Persona["Base persona"] --> CC["Course capabilities"]
-    CC -.->|optional| MC["Module capabilities"]
-    MC -.->|optional| MatC["Material capabilities"]
-    Persona -.->|"enable or disable"| Material
-    Classroom --> Course
-    Classroom --> Students
+export ANTHROPIC_API_KEY=your-key-here     # Windows PowerShell: $env:ANTHROPIC_API_KEY="your-key-here"
+uvicorn app.main:app --reload
 ```
 
-- **Course → Module → Material.** A course (e.g. IELTS) contains modules; modules hold learning materials and tests.
-- **Base persona.** Holds identity (name, voice, personality) and general expertise.
-- **Capabilities follow the content hierarchy:** course → module → material. Course-level capabilities are the default; deeper levels are optional overrides.
-- **Per-material control.** A persona can be enabled or disabled on each material.
-- **Classrooms** link an instructor's students to a course.
+Open http://localhost:8000 in Chrome and pick a topic.
 
-## Functional requirements
+## Project layout
 
-### Instructor
-
-- Create a classroom, add students and link a course.
-- Classroom students get the same view as subscribers, plus the materials their instructor specifies.
-- Create, edit and delete personas (base persona plus capabilities by course → module → material).
-- Enable or disable a persona on each material.
-- Course create/edit/delete is out of scope for the MVP; courses are provided by the platform.
-
-### Student
-
-Built in phases:
-
-| Step | Scope |
-| --- | --- |
-| 1. Student portal | Full course → test → attempt → scoring lifecycle; test attempts and feedback |
-| 2. Personas and AI tutor layer | Persona selection for speaking / conversational tests |
-| 3. AI tutor | Design decision: a platform-wide AI tutor, or tutoring built into learning materials with personas |
-| 4. Personalized learning | Learning material tailored to each student's weaknesses |
-| 5. Subscriptions | Subscription payment features |
-
-## Architecture
-
-```mermaid
-flowchart TD
-    MW["MirrorWise"] --> T["Instructor portal"]
-    MW --> L["Student portal"]
-    T --> T1["Classrooms"]
-    T --> T2["Personas"]
-    T --> T3["Persona on/off per material"]
-    L --> L1["Courses and tests"]
-    L --> L2["Attempts and scoring"]
-    L --> L3["Feedback"]
-    L --> L4["Persona selection"]
+```
+app/
+  main.py      FastAPI app: the two API routes, plus serving the page
+  schemas.py   Request shapes (FastAPI validates every request against these)
+  prompts.py   The lesson prompt and the answer prompt
+  llm.py       Streams text from Claude; model and effort settings
+static/
+  index.html   The tutor: board, pen engine, voice, player, raise hand and resume
+  api.js       Calls the two API routes and reads their streams
 ```
 
-Student flow:
+## The two routes
 
-```mermaid
-flowchart LR
-    C["Course"] --> T["Test"] --> P{{"Persona, if available"}} --> A["Attempt"] --> S["Scoring"] --> F["Feedback"]
-```
+| Route | Browser sends | Server streams back |
+|---|---|---|
+| `POST /api/lesson` | `{"topic": "..."}` | The lesson: an outline line, then one `{"step","say","draw"}` line per chunk |
+| `POST /api/answer` | The question plus where the lesson is: outline, what's been said, the cut-off phrase, what's on the board | The answer in the same line format, ending with a `{"bridge": true, "say": "..."}` line |
 
-## Documentation
+Both stream plain text as Claude writes it, so the tutor starts talking within seconds.
+If the browser disconnects (new topic, or a hand raised during an answer), the request to
+Claude is cancelled, so you don't pay for text nobody sees.
 
-- Product requirements (MVP): *link to PRD*
+## Settings (environment variables)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | required | Your Claude API key |
+| `LESSON_MODEL` | `claude-sonnet-5-5` | Model that writes lessons. `claude-opus-5-5` gives richer lessons, slower |
+| `LESSON_EFFORT` | `medium` | How much Claude thinks before writing a lesson: `low`, `medium`, `high` |
+| `ANSWER_MODEL` | `claude-sonnet-5-5` | Model that answers questions |
+| `ANSWER_EFFORT` | `low` | Kept low so answers start quickly |
+
+## How a request flows
+
+1. The page posts a topic to `/api/lesson`.
+2. FastAPI checks it against `LessonRequest` (non-empty, at most 160 characters).
+3. `prompts.lesson_prompt()` builds the prompt; `llm.open_stream()` starts a streaming call to Claude.
+4. `open_stream` waits for the first piece of text, so a bad key or rate limit still returns a proper HTTP error.
+5. `StreamingResponse` passes each piece of text to the browser as it arrives.
+6. `api.js` reads the stream; the page turns each finished line into a chunk to speak and draw.
+
+## Before you put this on the internet
+
+- **Add login or rate limiting.** Anyone who can reach `/api/lesson` can spend your API credit.
+  For example, require a signed-in user and allow N lessons per hour each.
+- **Serve it over HTTPS** behind a host that supports streaming responses
+  (Render, Railway, Fly.io and most VPS setups do; some proxies need buffering turned off).
+- **Run with several workers** in production: `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2`.
+
+## Next steps
+
+1. **Real voice:** add `POST /api/speak` in `main.py` that calls your TTS provider and returns audio
+   plus word timings; add a matching backend to the voice layer in `index.html`.
+2. **Your course materials:** load them on the server and add them to `lesson_prompt()` and `answer_prompt()`.
+3. **Saved lectures:** store generated lessons (and their audio) in a database and add
+   `GET /api/lectures/{id}`; play those back instead of generating each time.
