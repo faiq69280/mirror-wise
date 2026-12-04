@@ -137,32 +137,121 @@ function spline(pts,closed){const n=pts.length,P=closed?[pts[n-1],...pts,pts[0],
 function toD(p){let d=`M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;for(let i=1;i<p.length-1;i++){const mx=(p[i][0]+p[i+1][0])/2,my=(p[i][1]+p[i+1][1])/2;d+=` Q${p[i][0].toFixed(1)} ${p[i][1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`}const l=p[p.length-1];return d+` L${l[0].toFixed(1)} ${l[1].toFixed(1)}`}
 async function stroke(pts,c,w){const p=el('path',{d:toD(pts),fill:'none',stroke:c,'stroke-width':w||4.2,'stroke-linecap':'round','stroke-linejoin':'round','stroke-opacity':.95});const L=p.getTotalLength()||1;p.style.strokeDasharray=L;p.style.strokeDashoffset=L;await anim(Math.min(2600,Math.max(140,L/1.05)),k=>{const e=k*k*(3-2*k)*.6+k*.4;p.style.strokeDashoffset=L*(1-e);const q=p.getPointAtLength(L*e);movePen(q.x,q.y,c)});p.style.strokeDashoffset=0}
 function ellipse(cx,cy,rx,ry){const a0=Math.random()*6.28,n=30,out=[];for(let i=0;i<=n;i++){const a=a0+(i/n)*(6.28+.45);out.push([cx+Math.cos(a)*rx*(1+rnd(.03)),cy+Math.sin(a)*ry*(1+rnd(.03))])}return out}
-function ptsOf(v){return Array.isArray(v)?v.slice(0,120).map(p=>[num(p&&p[0],500,0,1000),num(p&&p[1],300,0,600)]):[]}
-const pt=(v,d)=>[num(v&&v[0],d[0],0,1000),num(v&&v[1],d[1],0,600)];
+function ptsOf(v,local){const lo=local?-2000:0,hx=local?3000:1000,hy=local?3000:600;return Array.isArray(v)?v.slice(0,120).map(p=>[num(p&&p[0],500,lo,hx),num(p&&p[1],300,lo,hy)]):[]}
+const pt=(v,d,local)=>local?[num(v&&v[0],d[0],-2000,3000),num(v&&v[1],d[1],-2000,3000)]:[num(v&&v[0],d[0],0,1000),num(v&&v[1],d[1],0,600)];
+
+/* ---------- layout: figures and placed text ----------
+   Claude never chooses board positions for figures or placed text. It declares a figure with the size it needs and a
+   rough place ("left", "right_of:f1", ...); the layout reserves a box for it on the real board and maps the figure's own
+   coordinates (0..w, 0..h) into that box. Text with a "place" is measured and put in free space.
+   The board is a set of reserved boxes, so nothing placed this way can leave the board or land on something else.
+   Old-style drawings with absolute coordinates still work exactly as before (and their boxes are reserved too). */
+const BL=30,BT=28,BR=970,BB=578,GAP=18;
+let reserved=[],figs=new Map();
+function overlapsAny(b,gap=GAP){return reserved.some(r=>b.x<r.box.x+r.box.w+gap&&r.box.x<b.x+b.w+gap&&b.y<r.box.y+r.box.h+gap&&r.box.y<b.y+b.h+gap)}
+function reserve(id,box){if(jobEpoch!==epoch)return;reserved.push({id:id||null,box:{x:box.x,y:box.y,w:box.w,h:box.h},answer:!!jobLayer})}
+function anchorBox(id){const f=figs.get(id);if(f&&f.box)return f.box;const it=items[id];return it?it.box:null}
+/* how well a position matches the requested place: lower is better */
+function scorer(place,w,h){
+  const [kind,ref]=String(place||'free').split(':'),a=ref?anchorBox(ref.trim()):null;
+  if(kind==='right_of'&&a)return (x,y)=>Math.abs(x-(a.x+a.w+GAP))+Math.abs(y-a.y)*1.2+(x<a.x+a.w?4000:0);
+  if(kind==='below'&&a)return (x,y)=>Math.abs(y-(a.y+a.h+GAP))+Math.abs(x-a.x)*1.2+(y<a.y+a.h?4000:0);
+  if(kind==='left')return (x,y)=>x*2+y;
+  if(kind==='right')return (x,y)=>(BR-(x+w))*2+y;
+  if(kind==='center')return (x,y)=>Math.abs(x+w/2-(BL+BR)/2)*2+y;
+  if(kind==='title')return (x,y)=>x+y*3;
+  if(kind==='heading')return (x,y)=>y*3+x*.5;
+  return (x,y)=>y*1.5+x; /* free: reading order, top-left first */
+}
+function findBox(w,h,place){
+  const score=scorer(place,w,h);let best=null;
+  for(let y=BT;y+h<=BB;y+=8)for(let x=BL;x+w<=BR;x+=8){const b={x,y,w,h};if(overlapsAny(b))continue;const sc=score(x,y);if(!best||sc<best.sc)best={sc,b}}
+  return best?best.b:null;
+}
+/* find space for a w x h thing, shrinking if needed; in the lecture (not in answers) turn the page as a last resort */
+async function makeRoom(w,h,place,what){
+  const fit=Math.min(1,(BR-BL)/w,(BB-BT)/h),scales=[fit,fit*.85,fit*.7,fit*.55];
+  for(const sc of scales){const b=findBox(w*sc,h*sc,place);if(b)return {b,s:sc}}
+  if(!jobLayer){console.info('[board] no room for',what,'- turning the page');await turnPage();for(const sc of scales){const b=findBox(w*sc,h*sc,place);if(b)return {b,s:sc}}}
+  console.warn('[board] no room for',what);return null;
+}
+async function turnPage(){await anim(380,k=>ink.style.opacity=1-k);ink.replaceChildren();ink.style.opacity=1;items={};boxes=[];reserved=[];figs=new Map()}
+async function placeFigure(o){
+  const id=String(o.id??'').slice(0,40)||('fig'+(figs.size+1));
+  const w=num(o.w,320,40,940),h=num(o.h,240,40,550);
+  const r=await makeRoom(w,h,o.place,'figure '+id);
+  if(!r||jobEpoch!==epoch){figs.set(id,{skip:true,answer:!!jobLayer});return}
+  figs.set(id,{box:r.b,s:r.s,w,h,answer:!!jobLayer,warned:false});reserve(id,r.b);reg(id,'figure',r.b,'');
+}
+/* a drawing that names a figure that was never declared: make one just big enough for it */
+async function figureFor(o){
+  const id=String(o.in).slice(0,40);let f=figs.get(id);if(f)return f;
+  const e=bboxOf(localPoints(o).concat([[0,0]]));
+  console.warn('[board] figure',id,'was not declared; creating one');
+  await placeFigure({id,w:Math.max(60,e.x+e.w+20),h:Math.max(60,e.y+e.h+20),place:'free'});return figs.get(id);
+}
+function localPoints(o){
+  switch(o.op){
+    case 'line':return ptsOf(o.points,true);
+    case 'arrow':return [pt(o.from,[0,0],true),pt(o.to,[50,0],true)];
+    case 'circle':{const cx=num(o.cx,50,-2000,3000),cy=num(o.cy,50,-2000,3000),rx=num(o.rx,30,4,900),ry=num(o.ry,rx,4,900);return [[cx-rx,cy-ry],[cx+rx,cy+ry]]}
+    case 'write':{const sz=num(o.size,30,12,72),x=num(o.x,0,-2000,3000),y=num(o.y,30,-2000,3000);return [[x,y-sz*.8],[x+String(o.text??'').length*sz*.5,y+sz*.25]]}
+  }
+  return [];
+}
+const toBoard=(f,[x,y])=>[f.box.x+x*f.s,f.box.y+y*f.s];
+function checkInside(f,id,pts){if(f.warned)return;if(pts.some(([x,y])=>x<-2||y<-2||x>f.w+2||y>f.h+2)){f.warned=true;console.warn('[board] drawing goes outside its figure',id,'(declared',f.w,'x',f.h,')')}}
+
+/* the handwriting animation, shared by every kind of text */
+async function writeText(text,size,c,id,position){
+  const g=el('g',{}),cid='c'+(++clipN),cp=el('clipPath',{id:cid},g),r=el('rect',{x:0,y:0,width:0,height:0},cp);
+  const t=el('text',{x:0,y:0,fill:c,'clip-path':`url(#${cid})`},g);t.style.font=`500 ${size}px Caveat, 'Segoe Print', cursive`;t.textContent=text;
+  const p=await position(t,t.getBBox());if(!p||jobEpoch!==epoch){g.remove();return}
+  t.setAttribute('x',p.x);t.setAttribute('y',p.y);let b=t.getBBox();
+  if(b.x+b.width>990){t.style.fontSize=Math.max(14,size*(990-p.x)/b.width)+'px';b=t.getBBox()}
+  r.setAttribute('x',b.x-6);r.setAttribute('y',b.y-6);r.setAttribute('height',b.height+12);
+  await anim(Math.min(4200,Math.max(260,text.length*62*Math.pow(size/36,.4))),k=>{const w=(b.width+12)*k;r.setAttribute('width',w);movePen(b.x+w-6,b.y+b.height*.62+Math.sin(k*text.length*2.2)*b.height*.18,c)});
+  r.setAttribute('width',b.width+14);reg(id,'text',b,text);return b;
+}
 
 function runOp(o){
   if(!o||typeof o!=='object')return;const c=col(o.color);
   switch(o.op){
-  case 'write':{const text=String(o.text??'').slice(0,60);if(!text)return;enqueue(async()=>{
-    const size=num(o.size,36,18,72),x=num(o.x,40,8,960),y=num(o.y,60,26,592);
-    const g=el('g',{}),cid='c'+(++clipN),cp=el('clipPath',{id:cid},g),r=el('rect',{x:0,y:0,width:0,height:0},cp);
-    const t=el('text',{x,y,fill:c,'clip-path':`url(#${cid})`},g);t.style.font=`500 ${size}px Caveat, 'Segoe Print', cursive`;t.textContent=text;
-    let b=t.getBBox();if(b.x+b.width>990){t.style.fontSize=Math.max(16,size*(990-x)/b.width)+'px';b=t.getBBox()}
-    r.setAttribute('x',b.x-6);r.setAttribute('y',b.y-6);r.setAttribute('height',b.height+12);
-    await anim(Math.min(4200,Math.max(260,text.length*62*Math.pow(size/36,.4))),k=>{const w=(b.width+12)*k;r.setAttribute('width',w);movePen(b.x+w-6,b.y+b.height*.62+Math.sin(k*text.length*2.2)*b.height*.18,c)});
-    r.setAttribute('width',b.width+14);reg(o.id,'text',b,text)});break}
-  case 'line':{const p=ptsOf(o.points);if(p.length<2)return;const closed=!!o.closed;const dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
-    enqueue(async()=>{await stroke(dense,c,num(o.width,4.2,2,9));reg(o.id,'sketch',bboxOf(p),o.label)});break}
-  case 'arrow':{const a=pt(o.from,[400,300]),b=pt(o.to,[500,300]);enqueue(async()=>{const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),L=18;
-    await stroke(handify([a,b]),c);await stroke(handify([[b[0]-L*Math.cos(ang-.45),b[1]-L*Math.sin(ang-.45)],b,[b[0]-L*Math.cos(ang+.45),b[1]-L*Math.sin(ang+.45)]]),c);reg(o.id,'arrow',bboxOf([a,b]))});break}
+  case 'figure':enqueue(()=>placeFigure(o));break;
+  case 'write':{const text=String(o.text??'').slice(0,60);if(!text)return;
+    if(o.in){enqueue(async()=>{const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;
+      const lx=num(o.x,0,-2000,3000),ly=num(o.y,30,-2000,3000),sz=num(o.size,30,12,72);checkInside(f,o.in,localPoints(o));
+      const [x,y]=toBoard(f,[lx,ly]);await writeText(text,Math.max(12,sz*f.s),c,o.id,()=>({x,y}))});return}
+    if(o.place){enqueue(async()=>{const size=num(o.size,o.place==='title'?44:34,14,72);
+      await writeText(text,size,c,o.id,async(t,b)=>{const r=await makeRoom(b.width+4,b.height+4,o.place,JSON.stringify(text));if(!r)return null;
+        if(r.s<1){t.style.fontSize=(size*r.s)+'px';b=t.getBBox()}
+        reserve(o.id,{x:r.b.x,y:r.b.y,w:b.width+4,h:b.height+4});return {x:r.b.x+2-b.x,y:r.b.y+2-b.y}})});return}
+    /* old style: absolute x,y */
+    enqueue(async()=>{const size=num(o.size,36,18,72),x=num(o.x,40,8,960),y=num(o.y,60,26,592);
+      const b=await writeText(text,size,c,o.id,()=>({x,y}));if(b)reserve(o.id,{x:b.x,y:b.y,w:b.width,h:b.height})});break}
+  case 'line':{
+    if(o.in){enqueue(async()=>{const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;const lp=ptsOf(o.points,true);if(lp.length<2)return;checkInside(f,o.in,lp);
+      const p=lp.map(q=>toBoard(f,q)),closed=!!o.closed,dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
+      await stroke(dense,c,num(o.width,4.2,2,9));reg(o.id,'sketch',bboxOf(p),o.label)});return}
+    const p=ptsOf(o.points);if(p.length<2)return;const closed=!!o.closed;const dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
+    enqueue(async()=>{await stroke(dense,c,num(o.width,4.2,2,9));const bb=bboxOf(p);reg(o.id,'sketch',bb,o.label);reserve(o.id,bb)});break}
+  case 'arrow':{
+    const draw=async(a,b)=>{const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),L=18;
+      await stroke(handify([a,b]),c);await stroke(handify([[b[0]-L*Math.cos(ang-.45),b[1]-L*Math.sin(ang-.45)],b,[b[0]-L*Math.cos(ang+.45),b[1]-L*Math.sin(ang+.45)]]),c);reg(o.id,'arrow',bboxOf([a,b]))};
+    if(o.in){enqueue(async()=>{const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;const lp=localPoints(o);checkInside(f,o.in,lp);await draw(toBoard(f,lp[0]),toBoard(f,lp[1]))});return}
+    const a=pt(o.from,[400,300]),b=pt(o.to,[500,300]);enqueue(async()=>{await draw(a,b);reserve(o.id,bboxOf([a,b]))});break}
   case 'circle':enqueue(async()=>{let cx,cy,rx,ry;const it=o.target&&items[o.target];
-    if(it){const b=it.box;cx=b.x+b.w/2;cy=b.y+b.h/2;rx=b.w/2+16;ry=b.h/2+12}else{cx=num(o.cx,500,0,1000);cy=num(o.cy,300,0,600);rx=num(o.rx,40,6,480);ry=num(o.ry,rx,6,300)}
-    await stroke(ellipse(cx,cy,rx,ry),c);if(!it)reg(o.id,'circle',{x:cx-rx,y:cy-ry,w:rx*2,h:ry*2})});break
+    if(it){const b=it.box;cx=b.x+b.w/2;cy=b.y+b.h/2;rx=b.w/2+16;ry=b.h/2+12;await stroke(ellipse(cx,cy,rx,ry),c);return}
+    if(o.in){const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;const lp=localPoints(o);checkInside(f,o.in,lp);
+      const [p0,p1]=[toBoard(f,lp[0]),toBoard(f,lp[1])];cx=(p0[0]+p1[0])/2;cy=(p0[1]+p1[1])/2;rx=(p1[0]-p0[0])/2;ry=(p1[1]-p0[1])/2;
+      await stroke(ellipse(cx,cy,rx,ry),c);reg(o.id,'circle',{x:cx-rx,y:cy-ry,w:rx*2,h:ry*2});return}
+    cx=num(o.cx,500,0,1000);cy=num(o.cy,300,0,600);rx=num(o.rx,40,6,480);ry=num(o.ry,rx,6,300);
+    await stroke(ellipse(cx,cy,rx,ry),c);const bb={x:cx-rx,y:cy-ry,w:rx*2,h:ry*2};reg(o.id,'circle',bb);reserve(o.id,bb)});break
   case 'underline':enqueue(async()=>{const it=items[o.target];if(!it)return;const b=it.box;await stroke(handify([[b.x-4,b.y+b.h+7],[b.x+b.w+6,b.y+b.h+5]]),c)});break
-  case 'clear':enqueue(async()=>{await anim(380,k=>ink.style.opacity=1-k);ink.replaceChildren();ink.style.opacity=1;items={};boxes=[]});break
+  case 'clear':enqueue(turnPage);break
   }
 }
-function wipeBoard(){epoch++;gating=false;layer=null;jobs.length=0;penPaused=false;ink.replaceChildren();ink.style.opacity=1;items={};boxes=[]}
+function wipeBoard(){epoch++;gating=false;layer=null;jobs.length=0;penPaused=false;ink.replaceChildren();ink.style.opacity=1;items={};boxes=[];reserved=[];figs=new Map()}
 
 /* ---------- voice: one interface, three backends ---------- */
 let tts=null,backend='silent';
@@ -188,6 +277,7 @@ function noteVoice(){$('#voiceNote').textContent=backend==='claude'?'Voice: Clau
 /* ---------- lesson state ---------- */
 const L={topic:'',outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0};
 let A={chunks:[],fed:0,done:false},mode='idle',ctl=null,actl=null,dict=null,listening=false,typed='';
+let pendingDraw=[]; /* drawings from lines that had nothing to say, e.g. a clear on its own line */
 
 function status(t,kind){$('#status').textContent=t;$('#dot').className='dot'+(kind?' '+kind:'')}
 function caption(t,who){$('#caption b').textContent=who||'Tutor';$('#capText').textContent=t}
@@ -211,14 +301,16 @@ function finish(){mode='done';status('Lesson complete. Ask anything, or pick a n
 
 async function teach(topic){
   if(ctl)ctl.abort();if(actl)actl.abort();hush();V.started.clear();wipeBoard();
-  Object.assign(L,{topic,outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0});
+  Object.assign(L,{topic,outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0});pendingDraw=[];
   mode='writing';ui();status('Planning the lesson…','wait');caption('Let me think about how to explain this…');$('#outline').replaceChildren();
   const myCtl=ctl=new AbortController();
   const parse=makeParser(o=>{
     if(myCtl!==ctl)return;
     if(Array.isArray(o.outline)){L.outline=o.outline.slice(0,6).map(s=>String(s).slice(0,60));renderOutline();return}
-    if(typeof o.say!=='string')return;
-    L.chunks.push(chunkOf(o,0));
+    if(typeof o.say!=='string'||!o.say.trim()){if(Array.isArray(o.draw))pendingDraw.push(...o.draw.slice(0,10));return}
+    const c=chunkOf(o,0);
+    if(pendingDraw.length){c.draw=pendingDraw.concat(c.draw);pendingDraw=[]}
+    L.chunks.push(c);
     if(mode==='writing'){mode='lecture';ui();status('Teaching','live')}
     feed();
   });
@@ -262,7 +354,7 @@ async function ask(){
 }
 /* wipe the answer's drawings before the lecture continues: the lecture was planned without them */
 function eraseAnswers(){const old=layer;layer=null;if(!old)return;
-  enqueue(async()=>{await anim(300,k=>old.style.opacity=1-k);old.remove();boxes=boxes.filter(b=>!b.answer);for(const k in items)if(items[k].answer)delete items[k]})}
+  enqueue(async()=>{await anim(300,k=>old.style.opacity=1-k);old.remove();boxes=boxes.filter(b=>!b.answer);reserved=reserved.filter(r=>!r.answer);for(const [k,f] of figs)if(f.answer)figs.delete(k);for(const k in items)if(items[k].answer)delete items[k]})}
 function resume(){
   if(L.resumeAt>=L.chunks.length&&L.done){finish();caption('Any other questions? Raise your hand, or try a new topic.');return}
   eraseAnswers();

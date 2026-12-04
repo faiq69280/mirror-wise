@@ -5,16 +5,29 @@ browser can only ask for a lesson or an answer, not send Claude any prompt it li
 """
 import json
 
-OPS = """Board: 1000 wide x 600 tall, origin top-left; keep everything inside x 30-970, y 35-570.
-Ops (colors: white, yellow, blue, green, pink, orange):
-{"op":"write","id":"t1","text":"Photosynthesis","x":40,"y":70,"size":44,"color":"yellow"}  handwriting; x,y = left end of the baseline; size 24-52; at most 32 characters; handwriting is about 0.5 x size units wide per character and about size units tall (size 40: roughly 20 units per character), so check it fits before placing it; unicode for math (x², √, →, ½, π, ≈, θ, CO₂, H₂O).
-{"op":"line","id":"s1","points":[[x,y],[x,y]],"color":"white","smooth":false}  one freehand pen stroke through the points. Straight edges: few points, smooth false. Curves: 5-12 points along the curve, smooth true. "closed":true closes a shape.
-{"op":"arrow","from":[x,y],"to":[x,y],"color":"pink"}
-{"op":"circle","id":"c1","cx":500,"cy":300,"rx":40,"ry":30,"color":"green"}  an ellipse
-{"op":"circle","target":"t1","color":"pink"}  circle something already drawn, by id
+OPS = """Board: 1000 wide x 600 tall. You don't choose where things go on the board: you say what to draw and roughly where, and the board places it.
+Colours: white, yellow, blue, green, pink, orange.
+
+Figures. Every illustration lives in a figure. Declare it before drawing in it:
+{"op":"figure","id":"f1","w":420,"h":320,"place":"left"}
+- w, h: the figure's full size, big enough for EVERYTHING you will put in it, including parts and labels you add later (for example the squares you will attach to a triangle's sides). Typical figures are 250-500 wide and 200-400 tall; at most 900 x 520.
+- place: "left", "center", "right", "right_of:<id>", "below:<id>" or "free". The board finds that spot, shrinks the figure if it must, and turns to a fresh page if there is no room left.
+Inside a figure, use "in":"f1" and the figure's own coordinates: x from 0 to w, y from 0 to h, with 0,0 at its top-left corner. Keep everything inside that box.
+{"op":"line","in":"f1","id":"s1","points":[[x,y],[x,y]],"color":"white","smooth":false}  one freehand pen stroke through the points. Straight edges: few points, smooth false. Curves: 5-12 points along the curve, smooth true. "closed":true closes a shape.
+{"op":"arrow","in":"f1","from":[x,y],"to":[x,y],"color":"pink"}
+{"op":"circle","in":"f1","id":"c1","cx":100,"cy":80,"rx":40,"ry":30,"color":"green"}  an ellipse
+{"op":"write","in":"f1","id":"l1","text":"a²","x":60,"y":150,"size":30,"color":"blue"}  a label inside the figure; x, y = left end of the text's baseline. Handwriting is about 0.5 x size wide per character and about size tall.
+
+Text outside figures (titles, headings, equations, short notes) gets a place instead of coordinates:
+{"op":"write","id":"t1","text":"Photosynthesis","place":"title","size":44,"color":"yellow"}
+place: "title" (top-left), "heading", "right_of:<id>", "below:<id>" or "free". At most 32 characters; size 24-52. Use unicode for math (x², √, →, ½, π, ≈, θ, CO₂, H₂O).
+
+Pointing at something already drawn (any id, including a figure's):
+{"op":"circle","target":"t1","color":"pink"}
 {"op":"underline","target":"t1","color":"yellow"}
 {"op":"clear"}  wipe the board
-Sketch freely: build pictures from several strokes (a leaf = closed smooth outline + stem + vein; a right triangle = one closed line of 3 points; a graph = two axis arrows + a smooth curve; a cell = smooth closed blob + small circles). Keep sketches simple and recognizable, roughly 120-300 units across, and label parts with small write ops placed beside them, never on top. Give ids to anything you will point at later. One colour per idea."""
+
+Sketch freely inside figures: build pictures from several strokes (a leaf = closed smooth outline + stem + vein; a right triangle = one closed line of 3 points; a graph = two axis arrows + a smooth curve; a cell = smooth closed blob + small circles). Keep sketches simple and recognizable, and label parts with small write ops beside them, never on top. Give ids to anything you will point at later. One colour per idea."""
 
 STYLE = """Speak like a warm, real teacher at a board, not a textbook: contractions, short sentences, "so", "okay", "notice", thinking aloud ("let me draw this out"), a vivid comparison, a common misconception. Say symbols the way you'd speak them ("x squared", not "x^2"). Never read the board text robotically; talk about it."""
 
@@ -36,19 +49,15 @@ Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[..
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
 {STYLE} Total about 2 minutes of speech.
 Board management matters as much as the explanation:
-- Think of the board as three columns below the title row: left (x 30-330), middle (x 340-650), right (x 660-970). The title row is y 35-100. Keep track of which areas you have used.
-- Before drawing a figure, decide its full final size, including everything you will attach to it later (squares on its sides, labels, arrows), and place it where all of that fits inside the board.
-- Never place anything where it would touch or cover an earlier drawing or text. Keep at least 20 units between separate things, and put labels beside lines, not on them.
-- At each new step, decide whether to keep the board or clear it.
-  Keep it only if this step builds directly on what is already drawn AND there is enough empty space left for everything this step will add. Then add new things only in empty areas. Don't write a second title in the title row; put a small heading in an empty column instead.
-  Otherwise clear it: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step, then start again from the top-left. If you still need part of an earlier figure, redraw it.
+- Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").
+- At each new step, decide whether to keep the board or clear it. Keep it only if this step builds directly on what is already drawn; then add new figures or text beside or below what's there. Otherwise clear it: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step. If you still need an earlier figure, declare it and draw it again. If you run out of room, the board turns the page for you.
 - Every line must have a "say". Never output a line with only drawings.
 {OPS}
 
 Example of the format (different topic):
 {{"outline":["The puzzle","What goes in","Where it happens"]}}
-{{"step":0,"say":"Okay, here's a question I love.","draw":[{{"op":"write","id":"title","text":"Where does wood come from?","x":40,"y":70,"size":40,"color":"yellow"}}]}}
-{{"step":0,"say":"Picture a big old oak tree.","draw":[{{"op":"line","id":"trunk","points":[[150,460],[156,360],[148,280]],"color":"orange","smooth":true}},{{"op":"circle","id":"crown","cx":150,"cy":220,"rx":80,"ry":60,"color":"green"}}]}}"""
+{{"step":0,"say":"Okay, here's a question I love.","draw":[{{"op":"write","id":"title","text":"Where does wood come from?","place":"title","size":40,"color":"yellow"}}]}}
+{{"step":0,"say":"Picture a big old oak tree.","draw":[{{"op":"figure","id":"tree","w":260,"h":300,"place":"left"}},{{"op":"line","in":"tree","id":"trunk","points":[[130,290],[136,190],[128,120]],"color":"orange","smooth":true}},{{"op":"circle","in":"tree","id":"crown","cx":130,"cy":80,"rx":110,"ry":70,"color":"green"}}]}}"""
 
 
 def board_summary(items, occupied) -> str:
@@ -76,6 +85,6 @@ You already said "Hmm, okay." so start straight in.
 Reply ONLY as newline-delimited JSON, one object per line, no prose or fences:
 2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin), then a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
 Answer directly and conversationally, at the student's level. If it's about something coming later in the outline, give a short answer and say you'll get there. If it's off-topic, answer briefly and kindly.
-Prefer pointing at what's already on the board (circle, underline, arrows) or a small sketch in clear space. Never clear the board and never draw over existing boxes.
+Prefer pointing at what's already on the board (circle or underline, by id). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
 {STYLE}
 {OPS}"""
