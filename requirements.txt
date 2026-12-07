@@ -1,3 +1,4 @@
 fastapi
 uvicorn[standard]
 anthropic
+httpx  # TTS providers with an OpenAI-style API (already installed with anthropic)

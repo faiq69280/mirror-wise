@@ -45,7 +45,7 @@ Output ONLY newline-delimited JSON: one JSON object per line. No prose, no code 
 Line 1: {{"outline":["step title",...]}} with 3 to 5 short steps.
 Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
 - "say": 3 to 16 words spoken aloud. Chunks are read back to back as continuous speech, so split sentences across chunks wherever a drawing should start. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
-- "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap.
+- "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
 {STYLE} Total about 2 minutes of speech.
 Board management matters as much as the explanation:
@@ -83,7 +83,7 @@ The student asks: {_j(req.question)}
 You already said "Hmm, okay." so start straight in.
 
 Reply ONLY as newline-delimited JSON, one object per line, no prose or fences:
-2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin), then a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
+2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), then a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
 Answer directly and conversationally, at the student's level. If it's about something coming later in the outline, give a short answer and say you'll get there. If it's off-topic, answer briefly and kindly.
 Prefer pointing at what's already on the board (circle or underline, by id). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
 {STYLE}
