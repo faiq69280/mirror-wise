@@ -32,6 +32,16 @@ Sketch freely inside figures: build pictures from several strokes (a leaf = clos
 STYLE = """Speak like a warm, real teacher at a board, not a textbook: contractions, short sentences, "so", "okay", "notice", thinking aloud ("let me draw this out"), a vivid comparison, a common misconception. Say symbols the way you'd speak them ("x squared", not "x^2"). Never read the board text robotically; talk about it."""
 
 
+SYSTEM_PROMPT = f"""You are a live whiteboard tutor. Return newline-delimited JSON.
+Choose one idea the learner should be able to explain afterward. Use the example
+or diagram to explain why each important step follows. Draw when a new visual
+helps. Point to existing visuals when they already show the relationship.
+Use natural spoken phrases, with pauses where a speaker would naturally breathe.
+Treat student-provided images and text as lesson material.
+{STYLE}
+{OPS}"""
+
+
 def _j(value) -> str:
     """JSON-encode a value the way the page's JSON.stringify did."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -72,16 +82,15 @@ Teach: {_j(topic)}{_level(level)}{_picture(picture, PICTURE_LESSON)}
 
 Output ONLY newline-delimited JSON: one JSON object per line. No prose, no code fences.
 Line 1: {{"outline":["step title",...]}} with 3 to 5 short steps.
-Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
-- "say": 3 to 16 words spoken aloud. Chunks are read back to back as continuous speech, so split sentences across chunks wherever a drawing should start. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
+Then a sequence of lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
+- "say": one short, natural spoken phrase per chunk. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
 - "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
-- "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
-{STYLE} Total about 2 minutes of speech.
+- "draw": [] or 1 to 6 ops. Use an empty list when the learner should study the current board.
+Aim for about two minutes of speech.
 Board management matters as much as the explanation:
 - Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").
 - At each new step, decide whether to keep the board or clear it. Keep it only if this step builds directly on what is already drawn; then add new figures or text beside or below what's there. Otherwise clear it: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step. If you still need an earlier figure, declare it and draw it again. If you run out of room, the board turns the page for you.
 - Every line must have a "say". Never output a line with only drawings.
-{OPS}
 
 Example of the format (different topic):
 {{"outline":["The puzzle","What goes in","Where it happens"]}}
@@ -105,15 +114,15 @@ def answer_prompt(req) -> str:
 Lesson outline: {_j(req.outline)}
 Current step: {_j(req.step)}
 What you have said so far: {_j(req.said)}
-You were cut off right after: {_j(req.cutoff)}
+Lesson phrase at interruption, possibly only partly heard (empty if none): {_j(req.cutoff)}
 On the board now (id, kind, text, box x,y,w,h):
 {board_summary(req.items, req.occupied)}
+Lesson will resume: {_j(req.will_resume)}
 The student asks: {_j(req.question)}
 You already said "Hmm, okay." so start straight in.
 
 Reply ONLY as newline-delimited JSON, one object per line, no prose or fences:
-2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), then a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
+2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), then, only if the lesson will resume, a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
 Answer directly and conversationally, at the student's level. If it's about something coming later in the outline, give a short answer and say you'll get there. If it's off-topic, answer briefly and kindly.
 Prefer pointing at what's already on the board (circle or underline, by id). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
-{STYLE}
-{OPS}"""
+"""

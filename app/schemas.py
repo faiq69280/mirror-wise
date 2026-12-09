@@ -41,7 +41,8 @@ class AnswerRequest(BaseModel):
     outline: list[str] = Field(default_factory=list, max_length=8)
     step: str = Field(default="", max_length=120)
     said: str = Field(default="", max_length=4000)      # what the tutor has said so far
-    cutoff: str = Field(default="", max_length=400)     # the phrase it was cut off after
+    will_resume: bool = True
+    cutoff: str = Field(default="", max_length=400)     # phrase possibly heard in part
     items: list[BoardItem] = Field(default_factory=list, max_length=60)        # named things on the board
     occupied: list[list[int]] = Field(default_factory=list, max_length=100)    # every drawn box
     question: str = Field(min_length=1, max_length=500)

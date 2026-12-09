@@ -281,11 +281,17 @@ let tts=null,backend='silent';
 const V={gen:0,pending:0,started:new Set()};
 let silentChain=Promise.resolve();
 function lineStarted(id){if(V.started.has(id))return;V.started.add(id);onLine(id)}
+function lineCompleted(id, generation){
+  if(generation !== V.gen || !id.startsWith('L'))return;
+  const chunk = L.chunks[Number(id.slice(1))];
+  if(chunk)chunk.completed = true;
+}
 function backendAdd(lines){
+  const g=V.gen;
   if(backend==='audio')return audioAdd(lines);
   if(backend==='claude')return tts.add(lines.map(l=>({text:l.text,id:l.id})));
-  if(backend==='web')return new Promise(res=>{lines.forEach((l,i)=>{const u=new SpeechSynthesisUtterance(l.text);u.rate=1.03;u.onstart=()=>lineStarted(l.id);if(i===lines.length-1){u.onend=res;u.onerror=res}speechSynthesis.speak(u)})});
-  const g=V.gen;silentChain=silentChain.then(async()=>{for(const l of lines){if(g!==V.gen)return;lineStarted(l.id);while(silentHold&&g===V.gen)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,l.text.split(/\s+/).length*330+180))}});return silentChain;
+  if(backend==='web')return new Promise(res=>{lines.forEach((l,i)=>{const u=new SpeechSynthesisUtterance(l.text);u.rate=1.03;u.onstart=()=>{if(g===V.gen)lineStarted(l.id)};u.onend=()=>{lineCompleted(l.id,g);if(i===lines.length-1)res()};if(i===lines.length-1)u.onerror=res;speechSynthesis.speak(u)})});
+  silentChain=silentChain.then(async()=>{for(const l of lines){if(g!==V.gen)return;lineStarted(l.id);while(silentHold&&g===V.gen)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,l.text.split(/\s+/).length*330+180));lineCompleted(l.id,g)}});return silentChain;
 }
 /* ---------- the server voice: each line's audio, streamed from /api/audio while it's being made ----------
    One <audio> element plays everything: it's unlocked inside the first click (phones only allow sound
@@ -325,14 +331,14 @@ function playSrc(src,l,g){return new Promise(res=>{
   const stop=()=>{try{e.pause()}catch(x){}finish('stopped')};AU.stopCur=stop;
   e.onplaying=()=>{if(g!==V.gen||settled)return;if(!started){started=true;clearTimeout(timer);
     if(AU.mark){console.info('[voice] '+l.id+' started '+Math.round(performance.now()-AU.mark)+'ms after the click');AU.mark=0}}lineStarted(l.id)};
-  e.onended=()=>finish('ok');
+  e.onended=()=>{lineCompleted(l.id,g);finish('ok')};
   e.onerror=()=>finish(started?'ok':'error');
   timer=setTimeout(()=>{if(!started){try{e.pause()}catch(x){}console.warn('[voice] no audio for '+l.id+' after '+AUDIO_START_TIMEOUT+'ms');finish('error')}},AUDIO_START_TIMEOUT);
   e.src=src;const p=e.play();if(p)p.catch(err=>{if(!settled&&err&&err.name!=='AbortError')finish(started?'ok':'error')});
 })}
 function speakFallback(l,g){console.warn('[voice] no server audio for '+l.id+', using the browser voice');
-  if(window.speechSynthesis)return new Promise(res=>{const u=new SpeechSynthesisUtterance(l.text);u.rate=1.03;u.onstart=()=>lineStarted(l.id);u.onend=u.onerror=()=>res();AU.stopCur=()=>{speechSynthesis.cancel();res()};speechSynthesis.speak(u)});
-  return (async()=>{lineStarted(l.id);const end=performance.now()+l.text.split(/\s+/).length*330+180;while(performance.now()<end&&g===V.gen)await new Promise(r=>setTimeout(r,100))})();
+  if(window.speechSynthesis)return new Promise(res=>{const u=new SpeechSynthesisUtterance(l.text);u.rate=1.03;u.onstart=()=>{if(g===V.gen)lineStarted(l.id)};u.onend=()=>{lineCompleted(l.id,g);res()};u.onerror=()=>res();AU.stopCur=()=>{speechSynthesis.cancel();res()};speechSynthesis.speak(u)});
+  return (async()=>{lineStarted(l.id);const end=performance.now()+l.text.split(/\s+/).length*330+180;while(performance.now()<end&&g===V.gen)await new Promise(r=>setTimeout(r,100));lineCompleted(l.id,g)})();
 }
 /* when the pen falls behind, the voice waits for it, the way a teacher stops talking to finish a drawing */
 let silentHold=false,gating=false;
@@ -397,20 +403,22 @@ function sentenceStart(i){if(i<0)return 0;let j=i;while(j>0&&!/[.!?]["')\]]?\s*$
 function raiseHand(){
   if(!['lecture','answer','done'].includes(mode))return;
   audioUnlock();
-  if(mode==='lecture')L.resumeAt=sentenceStart(L.spoken);
+  if(mode==='lecture')L.resumeAt=L.chunks[L.spoken]?.completed ? L.spoken+1 : sentenceStart(L.spoken);
   if(mode==='done')L.resumeAt=L.chunks.length;
+  L.interruption=answerContext();
   if(actl)actl.abort();hush();penPaused=true;
   mode='question';ui();status('Listening. What’s your question?','wait');
   caption(pick(['Yes?','Mm-hm, go ahead.','Sure, what’s up?']));say([{id:'X'+V.gen,text:$('#capText').textContent}]);
   $('#q').value='';$('#qErr').textContent='';typed='';setTimeout(()=>$('#q').focus(),30);
 }
-function answerContext(q){
+function answerContext(){
   const cur=L.spoken>=0?L.chunks[L.spoken]:null;
   return {topic:L.topic,outline:L.outline,step:cur?String(L.outline[cur.step]||''):'',
-    said:L.chunks.slice(0,L.spoken+1).map(c=>c.say).join(' ').slice(-1800),
-    cutoff:cur?cur.say.slice(0,300):'(you had not started yet)',
+    said:L.chunks.slice(0,L.spoken+1).filter(c=>c.completed).map(c=>c.say).join(' ').slice(-1800),
+    cutoff:cur && !cur.completed ? cur.say : '',
+    will_resume:!(L.done && L.resumeAt>=L.chunks.length),
     items:Object.entries(items).slice(-40).map(([id,v])=>({id,kind:v.kind,text:String(v.text||'').slice(0,80),box:[v.box.x,v.box.y,v.box.w,v.box.h]})),
-    occupied:boxes.slice(-60).map(b=>[b.x,b.y,b.w,b.h]),question:q.slice(0,500),level:L.level||'intermediate',picture:L.picture||null};
+    occupied:boxes.slice(-60).map(b=>[b.x,b.y,b.w,b.h]),level:L.level||'intermediate',picture:L.picture||null};
 }
 async function ask(){
   const q=$('#q').value.trim();if(!q){$('#qErr').textContent='Type or say your question first.';return}
@@ -422,7 +430,7 @@ async function ask(){
   [...V.started].forEach(id=>{if(id[0]==='A')V.started.delete(id)});
   say([{id:'X'+V.gen+'h',text:'Hmm, okay.'}]);
   const parse=makeParser(o=>{if(my!==actl||typeof o.say!=='string')return;A.chunks.push(chunkOf(o,0));status('Answering','live');feedA()});
-  try{const r=await tutorApi.answer(answerContext(q),{signal:my.signal,onText:({text})=>parse(text,false)});parse(r.text,true)}
+  try{const r=await tutorApi.answer({...L.interruption,question:q.slice(0,500)},{signal:my.signal,onText:({text})=>parse(text,false)});parse(r.text,true)}
   catch(e){if(my!==actl)return;if(!A.chunks.length){A.chunks.push({say:'Sorry, I lost my train of thought there. Let’s keep going and come back to it.',draw:[],drawn:false});feedA()}}
   if(my!==actl)return;A.done=true;if(V.pending===0)onIdle();
 }

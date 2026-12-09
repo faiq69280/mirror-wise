@@ -11,6 +11,8 @@ from typing import AsyncIterator
 import anthropic
 from anthropic import AsyncAnthropic
 
+from .prompts import SYSTEM_PROMPT
+
 log = logging.getLogger("tutor.llm")
 
 # Reads ANTHROPIC_API_KEY from the environment.
@@ -60,6 +62,7 @@ async def _text_pieces(prompt: str, model: str, effort: str, max_tokens: int, pi
     async with client.messages.stream(
         model=model,
         max_tokens=max_tokens,
+        system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": _content(prompt, picture)}],
         output_config={"effort": effort}
         #,thinking = {"type": "disabled"}
