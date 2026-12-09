@@ -27,7 +27,8 @@ Pointing at something already drawn (any id, including a figure's):
 {"op":"underline","target":"t1","color":"yellow"}
 {"op":"clear"}  wipe the board
 
-Sketch freely inside figures: build pictures from several strokes (a leaf = closed smooth outline + stem + vein; a right triangle = one closed line of 3 points; a graph = two axis arrows + a smooth curve; a cell = smooth closed blob + small circles). Keep sketches simple and recognizable, and label parts with small write ops beside them, never on top. Give ids to anything you will point at later. One colour per idea."""
+Sketch freely inside figures: build pictures from several strokes (a leaf = closed smooth outline + stem + vein; a right triangle = one closed line of 3 points; a graph = two axis arrows + a smooth curve; a cell = smooth closed blob + small circles). Keep sketches simple and recognizable, and label parts with small write ops beside them, never on top. Give ids to anything you will point at later. One colour per idea.
+Label the parts of a drawing you talk about, such as axes and sides."""
 
 STYLE = """Speak like a warm, real teacher at a board, not a textbook: contractions, short sentences, "so", "okay", "notice", thinking aloud ("let me draw this out"), a vivid comparison, a common misconception. Say symbols the way you'd speak them ("x squared", not "x^2"). Never read the board text robotically; talk about it."""
 
@@ -40,9 +41,8 @@ def _j(value) -> str:
 # The student's level adds one line to the prompts. Intermediate adds nothing, so the
 # default lesson is exactly the prompt below.
 LEVEL_LINES = {
-    "beginner": "The student is a beginner: use everyday words, explain any term the moment you use it, and focus on the core idea rather than every detail.",
+    "beginner": "The student is a beginner: assume no background knowledge. Before the main idea, give them the background they need to follow it: explain each term the moment you use it, and briefly teach any idea the topic builds on (for example, what a slope is before using derivatives), in everyday words with a quick example. Focus on the core idea rather than every detail.",
     "intermediate": "",
-    "expert": "The student is advanced: use precise terms freely, skip the basics, and include the deeper details and edge cases.",
 }
 
 
@@ -76,10 +76,11 @@ Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[..
 - "say": 3 to 16 words spoken aloud. Chunks are read back to back as continuous speech, so split sentences across chunks wherever a drawing should start. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
 - "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
+- Don't leave an important idea invisible: when you explain a key idea (a shape, a change, a comparison or a result), show it on the board as you say it. If it has no natural picture, write it as a short note instead.
 {STYLE} Total about 2 minutes of speech.
 Board management matters as much as the explanation:
 - Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").
-- At each new step, decide whether to keep the board or clear it. Keep it only if this step builds directly on what is already drawn; then add new figures or text beside or below what's there. Otherwise clear it: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step. If you still need an earlier figure, declare it and draw it again. If you run out of room, the board turns the page for you.
+- At each new step, decide whether to keep the board or clear it. Keep it if this step will use what's drawn (a graph you're about to work on, a figure you'll point back to); then add new figures or text beside or below what's there. Clear it only when nothing on it is needed: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step. If you still need an earlier figure, declare it and draw it again. If you run out of room, the board turns the page for you.
 - Every line must have a "say". Never output a line with only drawings.
 {OPS}
 

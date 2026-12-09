@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-Level = Literal["beginner", "intermediate", "expert"]
+Level = Literal["beginner", "intermediate"]
 
 
 class Picture(BaseModel):

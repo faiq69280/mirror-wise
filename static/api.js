@@ -1,7 +1,7 @@
 // Talks to the FastAPI backend. The page never sees the API key or the prompts:
 // it only sends a topic, or a question plus where the lesson is.
 //
-//   tutorApi.lesson(topic, { signal, onText, level, picture })   level: "beginner" | "intermediate" | "expert";
+//   tutorApi.lesson(topic, { signal, onText, level, picture })   level: "beginner" | "intermediate";
 //     picture: { media_type, data (base64) } or null
 //   tutorApi.answer(context, { signal, onText })
 //
