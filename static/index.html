@@ -22,6 +22,21 @@ h1{font:700 clamp(34px,5vw,48px)/1.05 Caveat,cursive;margin:0 0 4px}
 .sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
 form.topic{display:flex;gap:8px;flex-wrap:wrap}
 input,button{font:inherit;font-size:16px}
+.levels{display:flex;gap:2px;height:46px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.levels label{position:relative;display:flex}
+.levels input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.levels span{display:flex;align-items:center;padding:0 12px;border-radius:7px;color:var(--mute);font-size:15px;font-weight:500;white-space:nowrap}
+.levels label:hover span{color:var(--ink)}
+.levels input:checked+span{background:var(--ink);color:var(--bg)}
+.levels input:focus-visible+span{outline:3px solid #6cc6ff;outline-offset:1px}
+button.icon{width:46px;padding:0;display:flex;align-items:center;justify-content:center;color:var(--mute)}
+button.icon:hover{color:var(--ink)}
+.picchip{display:flex;align-items:center;gap:10px;width:fit-content;max-width:100%;margin:10px 0 0;padding:5px 6px 5px 5px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.picchip[hidden]{display:none}
+.picchip img{width:44px;height:44px;object-fit:cover;border-radius:6px;display:block}
+.picchip span{font-size:14px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picchip button{width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--mute)}
+.picchip button:hover{color:var(--ink)}
 input[type=text]{flex:1 1 260px;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 input:focus-visible,button:focus-visible{outline:3px solid #6cc6ff;outline-offset:2px}
 button{height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font-weight:500}
@@ -67,8 +82,16 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;max-width:80ch}
   <p class="sub">Pick a topic. The tutor plans a short lesson, then talks and draws it freehand on the board. Raise your hand any time to ask something, and it picks up where it left off.</p>
   <form class="topic" id="topicForm">
     <input type="text" id="topic" maxlength="160" placeholder="Why is the sky blue?" aria-label="Topic to learn" autocomplete="off">
+    <div class="levels" role="radiogroup" aria-label="Level">
+      <label><input type="radio" name="level" value="beginner"><span>Beginner</span></label>
+      <label><input type="radio" name="level" value="intermediate" checked><span>Intermediate</span></label>
+      <label><input type="radio" name="level" value="expert"><span>Expert</span></label>
+    </div>
+    <button type="button" class="icon" id="addPic" aria-label="Add a picture to learn from" title="Add a picture to learn from"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg></button>
+    <input type="file" id="picFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
     <button class="go" id="teach" type="submit">Teach me</button>
   </form>
+  <div class="picchip" id="picChip" hidden><img id="picThumb" alt="The attached picture"><span id="picName"></span><button type="button" id="picRemove" aria-label="Remove the picture"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div class="chips" id="chips">
     <button type="button">The Pythagorean theorem</button>
     <button type="button">How photosynthesis works</button>
@@ -350,7 +373,7 @@ function finish(){mode='done';status('Lesson complete. Ask anything, or pick a n
 
 async function teach(topic){
   audioUnlock();if(ctl)ctl.abort();if(actl)actl.abort();hush();forgetLessonAudio();V.started.clear();wipeBoard();
-  Object.assign(L,{topic,outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0});pendingDraw=[];
+  Object.assign(L,{topic,level:(document.querySelector('input[name=level]:checked')||{}).value||'intermediate',picture:PIC.cur?{media_type:PIC.cur.media_type,data:PIC.cur.data}:null,outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0});pendingDraw=[];
   mode='writing';ui();status('Planning the lesson…','wait');caption('Let me think about how to explain this…');$('#outline').replaceChildren();
   const myCtl=ctl=new AbortController();
   const parse=makeParser(o=>{
@@ -363,7 +386,7 @@ async function teach(topic){
     if(mode==='writing'){mode='lecture';ui();status('Teaching','live')}
     feed();
   });
-  try{const r=await tutorApi.lesson(topic,{signal:myCtl.signal,onText:({text})=>parse(text,false)});parse(r.text,true)}
+  try{const r=await tutorApi.lesson(topic,{signal:myCtl.signal,level:L.level,picture:L.picture,onText:({text})=>parse(text,false)});parse(r.text,true)}
   catch(e){if(myCtl!==ctl)return;if(!L.chunks.length){mode='idle';ui();status('Ready');caption(e&&e.code==='rate_limited'?'Too many requests right now. Try again in a minute.':'Something went wrong writing that lesson. Try again.');return}}
   if(myCtl!==ctl)return;L.done=true;
   if(!L.chunks.length){mode='idle';ui();status('Ready');caption('I couldn’t put that lesson together. Try rephrasing the topic.');return}
@@ -387,7 +410,7 @@ function answerContext(q){
     said:L.chunks.slice(0,L.spoken+1).map(c=>c.say).join(' ').slice(-1800),
     cutoff:cur?cur.say.slice(0,300):'(you had not started yet)',
     items:Object.entries(items).slice(-40).map(([id,v])=>({id,kind:v.kind,text:String(v.text||'').slice(0,80),box:[v.box.x,v.box.y,v.box.w,v.box.h]})),
-    occupied:boxes.slice(-60).map(b=>[b.x,b.y,b.w,b.h]),question:q.slice(0,500)};
+    occupied:boxes.slice(-60).map(b=>[b.x,b.y,b.w,b.h]),question:q.slice(0,500),level:L.level||'intermediate',picture:L.picture||null};
 }
 async function ask(){
   const q=$('#q').value.trim();if(!q){$('#qErr').textContent='Type or say your question first.';return}
@@ -414,8 +437,37 @@ function resume(){
 }
 
 /* ---------- wiring ---------- */
-$('#topicForm').addEventListener('submit',e=>{e.preventDefault();const t=$('#topic').value.trim();if(!t){$('#topicErr').textContent='Type a topic, or pick one below.';return}$('#topicErr').textContent='';teach(t.slice(0,160))});
+$('#topicForm').addEventListener('submit',e=>{e.preventDefault();const t=$('#topic').value.trim();if(!t){$('#topicErr').textContent=PIC.cur?'Say what you want to learn from this picture.':'Type a topic, or pick one below.';return}$('#topicErr').textContent='';teach(t.slice(0,160))});
 $('#topic').addEventListener('input',()=>$('#topicErr').textContent='');
+/* ---------- a picture to learn from (a textbook page, a worked example) ----------
+   Shrunk here to the most Claude reads at full detail (2,576 px on the long side and about
+   4,800 of its 28x28 px tiles), then sent with the lesson and with each question. */
+const PIC={cur:null};
+const TOPIC_HINT=$('#topic').placeholder, PIC_HINT='What do you want to learn from this picture?';
+function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(blob)})}
+async function preparePicture(file){
+  if(!/^image\/(jpeg|png|webp|gif)$/.test(file.type))throw new Error('Pick a JPEG, PNG, WebP or GIF picture.');
+  if(file.size>25e6)throw new Error('That picture is too large (25 MB at most).');
+  const bmp=await createImageBitmap(file);
+  const tiles=(w,h)=>Math.ceil(w/28)*Math.ceil(h/28);
+  let s=Math.min(1,2576/Math.max(bmp.width,bmp.height));
+  while(tiles(bmp.width*s,bmp.height*s)>4784)s*=0.97;
+  const W=Math.max(1,Math.round(bmp.width*s)),H=Math.max(1,Math.round(bmp.height*s));
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  x.fillStyle='#ffffff';x.fillRect(0,0,W,H);x.drawImage(bmp,0,0,W,H);if(bmp.close)bmp.close();
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92)); /* high quality: small text and formulas must stay readable */
+  return {media_type:'image/jpeg',data:await blobToBase64(blob),url:URL.createObjectURL(blob),name:file.name,w:W,h:H};
+}
+function showPicture(p){
+  if(PIC.cur&&PIC.cur.url)URL.revokeObjectURL(PIC.cur.url);PIC.cur=p;
+  $('#picChip').hidden=!p;$('#topic').placeholder=p?PIC_HINT:TOPIC_HINT;
+  if(p){$('#picThumb').src=p.url;$('#picName').textContent=p.name}else{$('#picThumb').removeAttribute('src');$('#picName').textContent=''}
+}
+$('#addPic').addEventListener('click',()=>$('#picFile').click());
+$('#picFile').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  try{$('#topicErr').textContent='';showPicture(await preparePicture(f));$('#topic').focus()}
+  catch(err){$('#topicErr').textContent=err&&err.message?err.message:'That picture could not be read.'}});
+$('#picRemove').addEventListener('click',()=>{showPicture(null);$('#addPic').focus()});
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('#topic').value=b.textContent;$('#topicErr').textContent='';teach(b.textContent)});
 $('#hand').addEventListener('click',raiseHand);
 $('#ask').addEventListener('click',ask);

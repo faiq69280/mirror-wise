@@ -1,9 +1,32 @@
 """Request shapes. FastAPI validates incoming JSON against these and rejects anything else."""
-from pydantic import BaseModel, Field
+import base64
+import binascii
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Level = Literal["beginner", "intermediate", "expert"]
+
+
+class Picture(BaseModel):
+    """A picture the lesson teaches from: base64 data, already shrunk by the browser."""
+    media_type: Literal["image/jpeg", "image/png", "image/webp", "image/gif"]
+    data: str = Field(min_length=100, max_length=8_000_000)  # about 6 MB once decoded
+
+    @field_validator("data")
+    @classmethod
+    def _is_base64(cls, v: str) -> str:
+        try:
+            base64.b64decode(v, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("picture data is not valid base64")
+        return v
 
 
 class LessonRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=160)
+    level: Level = "intermediate"
+    picture: Picture | None = None
 
 
 class BoardItem(BaseModel):
@@ -22,5 +45,7 @@ class AnswerRequest(BaseModel):
     items: list[BoardItem] = Field(default_factory=list, max_length=60)        # named things on the board
     occupied: list[list[int]] = Field(default_factory=list, max_length=100)    # every drawn box
     question: str = Field(min_length=1, max_length=500)
+    level: Level = "intermediate"
+    picture: Picture | None = None
 
 

@@ -42,22 +42,47 @@ def _thinking_param(model: str, mode: str):
         return {"type": "between_tools"}  # Sonnet 5.5: no up-front thinking
     return {"type": "disabled"}  # Haiku 5.5 (effort high or below)
 
-async def _text_pieces(prompt: str, model: str, effort: str, max_tokens: int) -> AsyncIterator[str]:
+def _content(prompt: str, picture) -> str | list:
+    """The user message. With a picture: the picture first (Claude reads images best before
+    the text), marked for prompt caching so the questions that follow, which send the same
+    picture first, read it from Claude's cache at a fraction of the price."""
+    if picture is None:
+        return prompt
+    return [
+        {"type": "image",
+         "source": {"type": "base64", "media_type": picture.media_type, "data": picture.data},
+         "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": prompt},
+    ]
+
+
+async def _text_pieces(prompt: str, model: str, effort: str, max_tokens: int, picture=None) -> AsyncIterator[str]:
     async with client.messages.stream(
         model=model,
         max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}],
+        messages=[{"role": "user", "content": _content(prompt, picture)}],
         output_config={"effort": effort}
         #,thinking = {"type": "disabled"}
     ) as stream:
         # text_stream yields only the answer's text, not thinking or other events.
         async for text in stream.text_stream:
             yield text
+        if picture is not None:
+            _log_usage(await stream.get_final_message())
 
 
-async def open_stream(prompt: str, model: str, effort: str, max_tokens: int = 16000) -> AsyncIterator[str]:
+def _log_usage(message) -> None:
+    """With a picture: show whether it was stored in or read from Claude's prompt cache."""
+    u = getattr(message, "usage", None)
+    if u is not None:
+        log.info("picture request: input=%s cache_write=%s cache_read=%s output=%s",
+                 getattr(u, "input_tokens", "?"), getattr(u, "cache_creation_input_tokens", "?"),
+                 getattr(u, "cache_read_input_tokens", "?"), getattr(u, "output_tokens", "?"))
+
+
+async def open_stream(prompt: str, model: str, effort: str, max_tokens: int = 16000, picture=None) -> AsyncIterator[str]:
     """Return an async iterator of text pieces. Raises LLMError before any text if the call fails."""
-    pieces = _text_pieces(prompt, model, effort, max_tokens)
+    pieces = _text_pieces(prompt, model, effort, max_tokens, picture)
     try:
         first = await pieces.__anext__()
     except StopAsyncIteration:
