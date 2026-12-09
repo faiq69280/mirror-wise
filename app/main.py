@@ -42,9 +42,9 @@ async def _warm_voice() -> None:
 
 # ---------- routes ----------
 
-async def _stream(prompt: str, model: str, effort: str, kind: str) -> StreamingResponse:
+async def _stream(prompt: str, model: str, effort: str, kind: str, picture=None) -> StreamingResponse:
     try:
-        pieces = await llm.open_stream(prompt, model, effort)
+        pieces = await llm.open_stream(prompt, model, effort, picture=picture)
     except llm.LLMError as err:
         raise HTTPException(status_code=err.status, detail=str(err))
     return StreamingResponse(
@@ -56,12 +56,12 @@ async def _stream(prompt: str, model: str, effort: str, kind: str) -> StreamingR
 
 @app.post("/api/lesson")
 async def lesson(req: LessonRequest):
-    return await _stream(lesson_prompt(req.topic), llm.LESSON_MODEL, llm.LESSON_EFFORT, "lesson")
+    return await _stream(lesson_prompt(req.topic, req.level, req.picture is not None), llm.LESSON_MODEL, llm.LESSON_EFFORT, "lesson", req.picture)
 
 
 @app.post("/api/answer")
 async def answer(req: AnswerRequest):
-    return await _stream(answer_prompt(req), llm.ANSWER_MODEL, llm.ANSWER_EFFORT, "answer")
+    return await _stream(answer_prompt(req), llm.ANSWER_MODEL, llm.ANSWER_EFFORT, "answer", req.picture)
 
 
 @app.get("/api/voice")

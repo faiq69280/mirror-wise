@@ -1,7 +1,8 @@
 // Talks to the FastAPI backend. The page never sees the API key or the prompts:
 // it only sends a topic, or a question plus where the lesson is.
 //
-//   tutorApi.lesson(topic, { signal, onText })
+//   tutorApi.lesson(topic, { signal, onText, level, picture })   level: "beginner" | "intermediate" | "expert";
+//     picture: { media_type, data (base64) } or null
 //   tutorApi.answer(context, { signal, onText })
 //
 // Both stream: onText({ text }) is called with the WHOLE reply so far each time
@@ -37,6 +38,6 @@ async function streamText(url, body, opts = {}) {
 }
 
 window.tutorApi = {
-  lesson: (topic, opts) => streamText("/api/lesson", { topic }, opts),
+  lesson: (topic, opts) => streamText("/api/lesson", { topic, level: opts && opts.level, picture: (opts && opts.picture) || null }, opts),
   answer: (context, opts) => streamText("/api/answer", context, opts),
 };
