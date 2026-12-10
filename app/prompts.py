@@ -73,14 +73,14 @@ def lesson_prompt(topic: str, level: str = "intermediate", picture: bool = False
 Teach: {_j(topic)}{_level(level)}{_picture(picture, PICTURE_LESSON)}
 
 Output ONLY newline-delimited JSON: one JSON object per line. No prose, no code fences.
-Line 1: {{"outline":["step title",...]}} with 3 to 5 short steps.
-Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
+Line 1: {{"outline":["step title",...],"plan":"..."}} with 3 to 5 short steps. "plan" is never spoken: one short clause per step saying what it teaches, roughly how long it needs (like "~40s"), and, where it builds on an earlier step, what it uses from it. Write it first, then follow it.
+Then up to 60 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
 - "say": 3 to 16 words spoken aloud. Chunks are read back to back as continuous speech, so split sentences across chunks wherever a drawing should start. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
 - "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
 - Don't leave an important idea invisible: when you explain a key idea (a shape, a change, a comparison or a result), show it on the board as you say it. If it has no natural picture, write it as a short note instead.
 - Include one worked example that shows the idea in action (for maths, an actual calculation). Work it step by step: one line of working at a time, saying what changed and why, so the student could do it again on their own. Start from where the example begins (the expression, the request, the starting situation), and never write a result before the step that produces it.
-{STYLE} Total about 2 minutes of speech.
+{STYLE} At most 4 minutes of speech in total; never rush an explanation to save time.
 Board management matters as much as the explanation:
 - Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").
 - At each new step, decide whether to keep the board or clear it. Keep it if this step will use what's drawn (a graph you're about to work on, a figure you'll point back to); then add new figures or text beside or below what's there. Clear it only when nothing on it is needed: put {{"op":"clear"}} as the first item in the "draw" list of the first line of the new step. If you still need an earlier figure, declare it and draw it again. If you run out of room, the board turns the page for you.
@@ -88,7 +88,7 @@ Board management matters as much as the explanation:
 {OPS}
 
 Example of the format (different topic):
-{{"outline":["The puzzle","What goes in","Where it happens"]}}
+{{"outline":["The puzzle","What goes in","Where it happens"],"plan":"the puzzle: where does a tree's mass come from? ~20s → what goes in: air and water, answering the puzzle ~40s → where it happens: the leaves turn them into wood ~40s"}}
 {{"step":0,"say":"Okay, here's a question I love.","draw":[{{"op":"write","id":"title","text":"Where does wood come from?","place":"title","size":40,"color":"yellow"}}]}}
 {{"step":0,"say":"Picture a big old oak tree.","draw":[{{"op":"figure","id":"tree","w":260,"h":300,"place":"left"}},{{"op":"line","in":"tree","id":"trunk","points":[[130,290],[136,190],[128,120]],"color":"orange","smooth":true}},{{"op":"circle","in":"tree","id":"crown","cx":130,"cy":80,"rx":110,"ry":70,"color":"green"}}]}}"""
 
