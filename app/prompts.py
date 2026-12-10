@@ -13,7 +13,9 @@ Figures. Every illustration lives in a figure. Declare it before drawing in it:
 - w, h: the figure's full size, big enough for EVERYTHING you will put in it, including parts and labels you add later (for example the squares you will attach to a triangle's sides). Typical figures are 250-500 wide and 200-400 tall; at most 900 x 520.
 - place: "left", "center", "right", "right_of:<id>", "below:<id>" or "free". The board finds that spot, shrinks the figure if it must, and turns to a fresh page if there is no room left.
 Inside a figure, use "in":"f1" and the figure's own coordinates: x from 0 to w, y from 0 to h, with 0,0 at its top-left corner. Keep everything inside that box.
-{"op":"line","in":"f1","id":"s1","points":[[x,y],[x,y]],"color":"white","smooth":false}  one freehand pen stroke through the points. Straight edges: few points, smooth false. Curves: 5-12 points along the curve, smooth true. A line is never closed unless you add "closed":true: a rectangle is its 4 corners plus "closed":true. For an open shape, list the points in the order the pen moves.
+{"op":"line","in":"f1","id":"s1","points":[[x,y],[x,y]],"color":"white","smooth":false}  one freehand pen stroke through the points. Straight edges: few points, smooth false. Curves: 5-12 points along the curve, smooth true. A line never closes by itself: for a closed outline use shape, and for rectangles and squares use box.
+{"op":"box","in":"f1","id":"b1","x":60,"y":40,"w":280,"h":160,"open":"bottom","color":"white"}  a rectangle with its top-left corner at x, y. "open" ("top", "bottom", "left" or "right") leaves that one side undrawn, like a fence against a wall; leave it out for a closed box.
+{"op":"shape","in":"f1","id":"t1","points":[[x,y],[x,y],[x,y]],"color":"white"}  a closed outline through the points (a triangle, any polygon): the board always joins the last point back to the first. Add "smooth":true for a rounded outline such as a leaf or a cell.
 {"op":"arrow","in":"f1","from":[x,y],"to":[x,y],"color":"pink"}
 {"op":"circle","in":"f1","id":"c1","cx":100,"cy":80,"rx":40,"ry":30,"color":"green"}  an ellipse
 {"op":"write","in":"f1","id":"l1","text":"a²","x":60,"y":150,"size":30,"color":"blue"}  a label inside the figure; x, y = left end of the text's baseline. Handwriting is about 0.5 x size wide per character and about size tall.
@@ -27,8 +29,8 @@ Pointing at something already drawn (any id, including a figure's):
 {"op":"underline","target":"t1","color":"yellow"}
 {"op":"clear"}  wipe the board
 
-Sketch freely inside figures: build pictures from several strokes (a leaf = closed smooth outline + stem + vein; a right triangle = one closed line of 3 points; a graph = two axis arrows + a smooth curve; a cell = smooth closed blob + small circles). Keep sketches simple and recognizable, and label parts with small write ops beside them, never on top. Give ids to anything you will point at later. One colour per idea.
-Label the parts of a drawing you talk about, such as axes and sides."""
+Sketch freely inside figures: build pictures from several strokes (a leaf = smooth shape + stem + vein; a right triangle = one shape of 3 points; a rectangle = one box; a graph = two axis arrows + a smooth curve; a cell = smooth shape + small circles). Keep sketches simple and recognizable, and label parts with small write ops beside them, never on top. Give ids to anything you will point at later. One colour per idea.
+Label a graph's axes, and label the parts of a drawing you talk about, such as sides."""
 
 STYLE = """Speak like a warm, real teacher at a board, not a textbook: contractions, short sentences, "so", "okay", "notice", thinking aloud ("let me draw this out"), a vivid comparison, a common misconception. Say symbols the way you'd speak them ("x squared", not "x^2"). Never read the board text robotically; talk about it."""
 
@@ -77,6 +79,7 @@ Then 24 to 40 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[..
 - "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
 - Don't leave an important idea invisible: when you explain a key idea (a shape, a change, a comparison or a result), show it on the board as you say it. If it has no natural picture, write it as a short note instead.
+- Include one worked example that shows the idea in action (for maths, an actual calculation). Work it step by step: one line of working at a time, saying what changed and why, so the student could do it again on their own. Start from where the example begins (the expression, the request, the starting situation), and never write a result before the step that produces it.
 {STYLE} Total about 2 minutes of speech.
 Board management matters as much as the explanation:
 - Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").

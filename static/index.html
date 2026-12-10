@@ -236,8 +236,17 @@ async function writeText(text,size,c,id,position){
   r.setAttribute('width',b.width+14);reg(id,'text',b,text);return b;
 }
 
+/* a box is drawn as one line through its corners. With an open side, the pen starts
+   just after that side and goes round, so the gap lands exactly there. */
+function boxAsLine(o){
+  const x=num(o.x,0,-2000,3000),y=num(o.y,0,-2000,3000),w=num(o.w,100,4,1000),h=num(o.h,80,4,1000);
+  const TL=[x,y],TR=[x+w,y],BR=[x+w,y+h],BL=[x,y+h];
+  const from={bottom:[BL,TL,TR,BR],top:[TR,BR,BL,TL],left:[TL,TR,BR,BL],right:[BR,BL,TL,TR]}[o.open];
+  return {...o,op:'line',points:from||[TL,TR,BR,BL],closed:!from,smooth:false};
+}
+
 function runOp(o){
-  if(!o||typeof o!=='object')return;const c=col(o.color);
+  if(!o||typeof o!=='object')return;if(o.op==='box')o=boxAsLine(o);if(o.op==='shape')o={...o,op:'line',closed:true};const c=col(o.color);
   switch(o.op){
   case 'figure':enqueue(()=>placeFigure(o));break;
   case 'write':{const text=String(o.text??'').slice(0,60);if(!text)return;
