@@ -22,6 +22,12 @@ LESSON_EFFORT = os.getenv("LESSON_EFFORT", "medium")
 # Answers: the student is waiting, so favour speed.
 ANSWER_MODEL = os.getenv("ANSWER_MODEL", "claude-sonnet-5-5")
 ANSWER_EFFORT = os.getenv("ANSWER_EFFORT", "low")
+# TWO_CALL=1: a separate call designs the lesson plan first, then the lesson follows it.
+TWO_CALL = os.getenv("TWO_CALL", "0") == "1"
+PLAN_MODEL = os.getenv("PLAN_MODEL", LESSON_MODEL)
+PLAN_EFFORT = os.getenv("PLAN_EFFORT", "medium")
+# INLINE_PLAN=1 (with TWO_CALL off): one call, but line 1 is planned with the design rules.
+INLINE_PLAN = os.getenv("INLINE_PLAN", "0") == "1"
 
 #For now using same thinking 
 THINKING = os.getenv("THINKING", "off")
@@ -80,6 +86,35 @@ def _log_usage(message) -> None:
                  getattr(u, "cache_read_input_tokens", "?"), getattr(u, "output_tokens", "?"))
 
 
+def _llm_error(err: Exception) -> "LLMError":
+    """The HTTP status and message to show for a failed Claude request."""
+    if isinstance(err, anthropic.RateLimitError):
+        log.warning("Rate limited: %s", err)
+        return LLMError(429, "Too many requests right now. Try again in a minute.")
+    if isinstance(err, anthropic.APIStatusError):
+        log.error("Claude API error %s: %s", err.status_code, err)
+        return LLMError(502, "The AI service returned an error.")
+    log.error("Could not reach Claude: %s", err)
+    return LLMError(502, "Could not reach the AI service.")
+
+
+async def complete(prompt: str, model: str, effort: str, max_tokens: int = 12000, picture=None) -> str:
+    """One whole reply as text (used for the lesson plan). Raises LLMError if the call fails."""
+    try:
+        async with client.messages.stream(
+            model=model,
+            max_tokens=max_tokens,
+            messages=[{"role": "user", "content": _content(prompt, picture)}],
+            output_config={"effort": effort},
+        ) as stream:
+            parts = [text async for text in stream.text_stream]
+            if picture is not None:
+                _log_usage(await stream.get_final_message())
+    except anthropic.APIError as err:
+        raise _llm_error(err)
+    return "".join(parts)
+
+
 async def open_stream(prompt: str, model: str, effort: str, max_tokens: int = 16000, picture=None) -> AsyncIterator[str]:
     """Return an async iterator of text pieces. Raises LLMError before any text if the call fails."""
     pieces = _text_pieces(prompt, model, effort, max_tokens, picture)
@@ -87,15 +122,8 @@ async def open_stream(prompt: str, model: str, effort: str, max_tokens: int = 16
         first = await pieces.__anext__()
     except StopAsyncIteration:
         first = ""
-    except anthropic.RateLimitError as err:
-        log.warning("Rate limited: %s", err)
-        raise LLMError(429, "Too many requests right now. Try again in a minute.")
-    except anthropic.APIStatusError as err:
-        log.error("Claude API error %s: %s", err.status_code, err)
-        raise LLMError(502, "The AI service returned an error.")
-    except anthropic.APIConnectionError as err:
-        log.error("Could not reach Claude: %s", err)
-        raise LLMError(502, "Could not reach the AI service.")
+    except anthropic.APIError as err:
+        raise _llm_error(err)
 
     async def rest() -> AsyncIterator[str]:
         try:

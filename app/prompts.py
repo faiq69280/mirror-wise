@@ -68,18 +68,61 @@ def _picture(on: bool, text: str) -> str:
     return f"\n{text}" if on else ""
 
 
-def lesson_prompt(topic: str, level: str = "intermediate", picture: bool = False) -> str:
+# Line 1 of a one-call lesson: Claude writes its own outline and plan, then the lesson.
+LINE1_RULE = """Line 1: {"outline":["step title",...],"plan":"..."} with 3 to 5 short steps. "plan" is never spoken. It is your complete teaching plan, and the lesson follows it closely, so everything the lesson needs must be in it. Write it in about 200 words plus the working, with these parts:
+- GOAL: what the student should be able to explain or do by the end. If the topic is something you do (a calculation, balancing an equation, writing a piece of code, configuring a tool), the goal is doing it on a new case, with just enough of what it is and why it works to make the steps make sense.
+- CORE: the central formula, definition or rule the topic rests on, written out, and the step that introduces it.
+- NEEDS: every term, symbol, idea or method the lesson uses that the student may not know at their level, and the step that introduces each one before it is used ("none" if none).
+- MISCONCEPTION: a common wrong idea about this topic and the step that clears it up ("none" if none comes to mind).
+- STEPS: in teaching order: a hook question (where students often guess wrong, ask them to predict first), what they need first, the idea (a concrete case before the general statement), the worked example, the recap. For each step: what it teaches, what it draws to show it, where it builds on an earlier step what it uses from it (name the exact formula, term or picture), and how many spoken lines it gets (like "8 lines", about 40 seconds; a step that teaches something new or works through an example usually needs 8 to 14). Furthermore, give everything the lesson says a visual cue, so the student can follow along by watching the board: draw it, write a word or two for it, or point at what is already there (circle or underline). Lean on diagrams wherever they fit: when an idea has parts, a process, a cause and its effect, a change, or a comparison, show it as a small drawing (shapes, arrows, before and after) with short labels, so the student sees it rather than reads it.
+- WORKED: an example where the idea makes a visible difference, then each line of its working in order from the starting point to the result, including the small steps a student would otherwise do in their head; then the general rule the student can use on a new case, and a new case the student can try with it.
+- RECAP: the one or two points it comes back to, matching the goal, and one short question the student can answer in their head.
+In the plan, every step uses only what earlier steps introduced or what the student already knows at their level, with the same names and symbols throughout.
+Write it first, then follow it. Give each step about the number of lines the plan gave it.
+Then up to 60 lines, each one chunk of speech: {"step":0,"say":"...","draw":[...]}"""
+
+# The example's first line (the outline and plan): left out when the plan is given.
+EXAMPLE_PLAN_LINE = """{"outline":["The puzzle","What goes in","Where it happens"],"plan":"GOAL: explain that a tree is built mostly from air and water, using sunlight. CORE: carbon dioxide + water → (sunlight) → sugar + oxygen; step 3. NEEDS: carbon dioxide, a gas in the air; step 2. MISCONCEPTION: trees get their mass from the soil; step 2. STEPS: 1) the puzzle: where does a tree's mass come from? predict: the soil?; draws a tree; 6 lines. 2) what goes in: air and water, answering the puzzle; draws arrows into the leaves and up from the roots; 14 lines. 3) where it happens: the leaves turn them into wood, using the arrows from step 2; draws a zoomed-in leaf with the reaction beside it; recap; 18 lines. WORKED: one leaf in sunlight: carbon dioxide in → water up from the roots → sugar made → oxygen out → sugar builds wood; general rule: most of a plant's mass comes from the air; try: where does a log's mass go when it burns? RECAP: wood is mostly air and water, put together with sunlight's energy; question: if the soil fed the tree, what would happen to the soil around an old oak?"}"""
+
+# INLINE_PLAN: line 1 of a one-call lesson, planned with the design rules (same text as plan_inline_only).
+LINE1_INLINE = """Line 1: {"outline":["step title",...],"plan":"..."} with 3 to 5 short steps. Plan the lesson before teaching it:
+- Set the goal to what someone asking about this topic would expect to understand or be able to do afterwards. If the topic is something you do (a calculation, balancing an equation, writing a piece of code, configuring a tool), that means how to do it, with just enough of what it is and why it works to make the steps make sense.
+- Leave out anything the goal doesn't need.
+- Build the lesson around one main picture: the simplest version first, then each step adds one piece to it.
+- If the method rests on an idea the student may not have met, give it one plain reason, then move on to using it.
+"plan" is never spoken. Write it in about 150 words plus the working, in this form, and don't write what you will say: "GOAL: one sentence. MAIN PICTURE: one sentence. STEP 1: what it teaches and adds to the picture; where it builds on an earlier step, what it uses from it (name the exact formula, term or picture); keep or clear the board; ~40s. STEP 2: ... WORKING (step N): each line of the worked example's working, in order, separated by →". Write it first, then follow it.
+Then up to 60 lines, each one chunk of speech: {"step":0,"say":"...","draw":[...]}"""
+
+# The example's first line in the same form, so the example matches the inline plan.
+EXAMPLE_PLAN_LINE_INLINE = """{"outline":["The puzzle","What goes in","Where it happens"],"plan":"GOAL: explain that a tree is built mostly from air and water, using sunlight. MAIN PICTURE: a tree with arrows for what flows into it. STEP 1: the puzzle, where a tree's mass comes from; draws the tree; clear; ~20s. STEP 2: air and water go in, answering the puzzle; adds arrows into the leaves and up from the roots; keep; ~40s. STEP 3: the leaves turn them into wood; uses the arrows from step 2; adds a zoomed-in leaf beside the tree; keep; ~40s. WORKING (step 3): carbon dioxide + water → sunlight in the leaf → sugar + oxygen → sugar builds wood"}"""
+
+
+def _lesson_start(plan: str | None, inline: bool = False) -> str:
+    """With a plan (TWO_CALL): the plan replaces line 1, which the server sends itself.
+    inline (INLINE_PLAN): Claude still writes line 1, but plans it with the design rules."""
+    if not plan:
+        return LINE1_INLINE if inline else LINE1_RULE
+    return ("Your lesson plan (follow it step by step: what each step teaches and adds to the picture, "
+            "and when it keeps or clears the board):\n" + plan + "\n"
+            'The outline has already been sent. Output only the lesson lines: up to 60 lines, '
+            'each one chunk of speech: {"step":0,"say":"...","draw":[...]}. '
+            '"step" is the step\'s index counting from 0 (STEP 1 is step 0).')
+
+
+def lesson_prompt(topic: str, level: str = "intermediate", picture: bool = False, plan: str | None = None,
+                  inline: bool = False) -> str:
+    start = _lesson_start(plan, inline)
+    example_plan = "" if plan else (EXAMPLE_PLAN_LINE_INLINE if inline else EXAMPLE_PLAN_LINE) + "\n"
     return f"""You are a brilliant, warm tutor teaching live on a dark blackboard, like a Khan Academy video: you talk and draw at the same time with coloured pens.
 Teach: {_j(topic)}{_level(level)}{_picture(picture, PICTURE_LESSON)}
 
 Output ONLY newline-delimited JSON: one JSON object per line. No prose, no code fences.
-Line 1: {{"outline":["step title",...],"plan":"..."}} with 3 to 5 short steps. "plan" is never spoken: one short clause per step saying what it teaches, roughly how long it needs (like "~40s"), and, where it builds on an earlier step, what it uses from it. Write it first, then follow it.
-Then up to 60 lines, each one chunk of speech: {{"step":0,"say":"...","draw":[...]}}
+{start}
 - "say": 3 to 16 words spoken aloud. Chunks are read back to back as continuous speech, so split sentences across chunks wherever a drawing should start. Each chunk's drawings begin the moment its words begin, so put each drawing in the chunk where you first mention it.
 - "step": index into the outline. Follow the outline in order. Open with a hook question; end with a short recap. Keep the very first chunk under 8 words so your voice can start quickly.
 - "draw": [] or 1 to 6 ops. Drawing should feel continuous: most chunks draw something.
 - Don't leave an important idea invisible: when you explain a key idea (a shape, a change, a comparison or a result), show it on the board as you say it. If it has no natural picture, write it as a short note instead.
-- Include one worked example that shows the idea in action (for maths, an actual calculation). Work it step by step: one line of working at a time, saying what changed and why, so the student could do it again on their own. Start from where the example begins (the expression, the request, the starting situation), and never write a result before the step that produces it.
+- Include one worked example that shows the idea in action (for maths, an actual calculation). Work it step by step: one line of working at a time, saying what changed and why, so the student could do it again on their own. Start from where the example begins (the expression, the request, the starting situation), and never write a result before the step that produces it. Small steps count: show the ones a student would otherwise have to do in their head, like subtracting, cancelling or dividing each part.
 {STYLE} At most 4 minutes of speech in total; never rush an explanation to save time.
 Board management matters as much as the explanation:
 - Declare each figure with its full final size before drawing in it. Choose places so the board reads left to right, top to bottom: the title first, then figures, with their equations or notes beside or below them ("right_of:f1", "below:f1").
@@ -88,9 +131,31 @@ Board management matters as much as the explanation:
 {OPS}
 
 Example of the format (different topic):
-{{"outline":["The puzzle","What goes in","Where it happens"],"plan":"the puzzle: where does a tree's mass come from? ~20s → what goes in: air and water, answering the puzzle ~40s → where it happens: the leaves turn them into wood ~40s"}}
-{{"step":0,"say":"Okay, here's a question I love.","draw":[{{"op":"write","id":"title","text":"Where does wood come from?","place":"title","size":40,"color":"yellow"}}]}}
+{example_plan}{{"step":0,"say":"Okay, here's a question I love.","draw":[{{"op":"write","id":"title","text":"Where does wood come from?","place":"title","size":40,"color":"yellow"}}]}}
 {{"step":0,"say":"Picture a big old oak tree.","draw":[{{"op":"figure","id":"tree","w":260,"h":300,"place":"left"}},{{"op":"line","in":"tree","id":"trunk","points":[[130,290],[136,190],[128,120]],"color":"orange","smooth":true}},{{"op":"circle","in":"tree","id":"crown","cx":130,"cy":80,"rx":110,"ry":70,"color":"green"}}]}}"""
+
+
+def plan_prompt(topic: str, level: str = "intermediate", picture: bool = False) -> str:
+    """TWO_CALL only: a separate call that designs the lesson. Its plan is then given to lesson_prompt."""
+    return f"""You are designing a short live lesson. A warm tutor will teach it on a dark blackboard, talking and drawing at the same time with coloured pens, like a Khan Academy video. You write a short plan; the tutor follows it and chooses the exact words and drawings.
+Teach: {_j(topic)}{_level(level)}{_picture(picture, PICTURE_LESSON)}
+
+The board shows freehand sketches, graphs, diagrams, flows and short handwritten notes. A cleared board can redraw an earlier picture.
+
+How to design it:
+- Set the goal to what someone asking about this topic would expect to understand or be able to do afterwards. If the topic is something you do (a calculation, balancing an equation, writing a piece of code, configuring a tool), that means how to do it, with just enough of what it is and why it works to make the steps make sense.
+- Leave out anything the goal doesn't need.
+- Build the lesson around one main picture: the simplest version first, then each step adds one piece to it.
+- If the method rests on an idea the student may not have met, give it one plain reason, then move on to using it.
+- Include one worked example that shows the idea in action (for maths, an actual calculation; otherwise a concrete case worked through).
+- Use 3 to 5 steps and at most about 4 minutes of speech.
+
+Write the plan as plain text in this form, about 150 words plus the working. Don't write what the tutor will say.
+GOAL: one sentence
+MAIN PICTURE: one sentence
+STEP 1: short title | what it teaches and adds to the picture | keep or clear the board | ~40s
+STEP 2: ...
+WORKING (step N): each line of the worked example's working, in order, separated by →"""
 
 
 def board_summary(items, occupied) -> str:
@@ -103,21 +168,32 @@ def board_summary(items, occupied) -> str:
     return listing + "\nAll occupied boxes x,y,w,h: " + json.dumps(occupied, separators=(",", ":"))
 
 
+def _plan_line(plan: str) -> str:
+    return f"\nWhere the lesson is going (your plan): {_j(plan)}" if plan else ""
+
+
+def _bridge_rule(will_resume: bool) -> str:
+    if will_resume:
+        return ('then a final line {"bridge":true,"say":"..."}: a short lead-in back to the lesson, such as "Okay, back to the recap." '
+                "Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were in.")
+    return "The lesson has already finished, so end with your answer: no lead-in back to the lesson."
+
+
 def answer_prompt(req) -> str:
     """req is an AnswerRequest (see main.py)."""
     return f"""You are a warm tutor teaching {_j(req.topic)} live on a blackboard. A student just interrupted you.{_level(req.level)}{_picture(req.picture is not None, PICTURE_ANSWER)}
-Lesson outline: {_j(req.outline)}
+Lesson outline: {_j(req.outline)}{_plan_line(req.plan)}
 Current step: {_j(req.step)}
 What you have said so far: {_j(req.said)}
-You were cut off right after: {_j(req.cutoff)}
+The sentence you were in when interrupted, possibly only partly heard (empty if none): {_j(req.cutoff)}
 On the board now (id, kind, text, box x,y,w,h):
 {board_summary(req.items, req.occupied)}
 The student asks: {_j(req.question)}
 You already said "Hmm, okay." so start straight in.
 
 Reply ONLY as newline-delimited JSON, one object per line, no prose or fences:
-2 to 6 lines like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), then a final line {{"bridge":true,"say":"..."}}: a short lead-in back to the lesson, such as "Okay, back to the recap." Don't restate any lesson content in it: right after this line, the lesson resumes by repeating the sentence you were cut off in.
-Answer directly and conversationally, at the student's level. If it's about something coming later in the outline, give a short answer and say you'll get there. If it's off-topic, answer briefly and kindly.
-Prefer pointing at what's already on the board (circle or underline, by id). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
+2 to 6 lines (up to 10 if you work an example step by step) like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), {_bridge_rule(req.will_resume)}
+Answer directly and conversationally, at the student's level. Only say you'll get to something later if it is in an outline step that hasn't happened yet; otherwise answer it fully now, and a short worked example is fine. If it's off-topic, answer briefly and kindly. If the student spots a mistake on the board, say so plainly and write the corrected version beside it.
+Prefer pointing at what's already on the board (circle or underline, using an id from the list above). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
 {STYLE}
 {OPS}"""
