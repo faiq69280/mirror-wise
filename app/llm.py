@@ -28,6 +28,9 @@ PLAN_MODEL = os.getenv("PLAN_MODEL", LESSON_MODEL)
 PLAN_EFFORT = os.getenv("PLAN_EFFORT", "medium")
 # INLINE_PLAN=1 (with TWO_CALL off): one call, but line 1 is planned with the design rules.
 INLINE_PLAN = os.getenv("INLINE_PLAN", "0") == "1"
+# The "before this" and "next" topics beside a lesson: a small side request, so low effort is enough.
+RELATED_MODEL = os.getenv("RELATED_MODEL", LESSON_MODEL)
+RELATED_EFFORT = os.getenv("RELATED_EFFORT", "low")
 
 #For now using same thinking 
 THINKING = os.getenv("THINKING", "off")

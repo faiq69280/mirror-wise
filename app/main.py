@@ -3,6 +3,7 @@
 Routes
   POST /api/lesson   {"topic": "..."}                     -> streams the lesson (one JSON object per line)
   POST /api/answer   {question + where the lesson is}     -> streams the answer, same format
+  POST /api/related  {topic, level, plan}                 -> {"before": [...], "next": [...]} topics to learn around the lesson
   GET  /api/voice                                        -> is there a server voice, plus audio for the page's own phrases
   GET  /api/audio/{key}.mp3                              -> one line's audio, streamed while it's being made
   GET  /             the page (static/index.html) and its script
@@ -27,8 +28,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import llm, tts
 from .narrate import LOG_DIR, narrate
-from .prompts import answer_prompt, lesson_prompt, plan_prompt
-from .schemas import PLAN_LIMIT, AnswerRequest, LessonRequest
+from .prompts import answer_prompt, lesson_prompt, plan_prompt, related_prompt
+from .schemas import PLAN_LIMIT, AnswerRequest, LessonRequest, RelatedRequest
 from .storage import AudioStore
 from .voice import AudioError, VoiceService
 
@@ -117,6 +118,27 @@ async def lesson(req: LessonRequest):
 @app.post("/api/answer")
 async def answer(req: AnswerRequest):
     return await _stream(answer_prompt(req), llm.ANSWER_MODEL, llm.ANSWER_EFFORT, "answer", req.picture)
+
+
+def _topics(value, most: int) -> list[dict]:
+    """Keep only well-formed {"topic", "note"} items, trimmed."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("topic"), str) and item["topic"].strip():
+            out.append({"topic": item["topic"].strip()[:80], "note": str(item.get("note") or "").strip()[:80]})
+    return out[:most]
+
+
+@app.post("/api/related")
+async def related(req: RelatedRequest):
+    """Topics to learn before and after the lesson. Never an error for the page: on any problem it gets empty lists."""
+    try:
+        text = await llm.complete(related_prompt(req.topic, req.level, req.plan), llm.RELATED_MODEL, llm.RELATED_EFFORT, max_tokens=2000)
+        found = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except (llm.LLMError, ValueError) as err:
+        log.warning("related topics: none (%s)", err)
+        return {"before": [], "next": []}
+    return {"before": _topics(found.get("before"), 4), "next": _topics(found.get("next"), 3)}
 
 
 @app.get("/api/voice")

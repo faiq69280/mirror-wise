@@ -15,6 +15,7 @@ Figures. Every illustration lives in a figure. Declare it before drawing in it:
 Inside a figure, use "in":"f1" and the figure's own coordinates: x from 0 to w, y from 0 to h, with 0,0 at its top-left corner. Keep everything inside that box.
 {"op":"line","in":"f1","id":"s1","points":[[x,y],[x,y]],"color":"white","smooth":false}  one freehand pen stroke through the points. Straight edges: few points, smooth false. Curves: 5-12 points along the curve, smooth true. A line never closes by itself: for a closed outline use shape, and for rectangles and squares use box.
 {"op":"box","in":"f1","id":"b1","x":60,"y":40,"w":280,"h":160,"open":"bottom","color":"white"}  a rectangle with its top-left corner at x, y. "open" ("top", "bottom", "left" or "right") leaves that one side undrawn, like a fence against a wall; leave it out for a closed box.
+{"op":"box","in":"f1","id":"b2","on":[[x,y],[x,y]],"h":120,"color":"white"}  a rectangle at any angle, standing on a side: give that side's two end points (such as a triangle's slanted side, or the slope a block rests on) and h, its height; leave h out for a square. The board works out the other corners and builds it outward, away from the drawing that side belongs to.
 {"op":"shape","in":"f1","id":"t1","points":[[x,y],[x,y],[x,y]],"color":"white"}  a closed outline through the points (a triangle, any polygon): the board always joins the last point back to the first. Add "smooth":true for a rounded outline such as a leaf or a cell.
 {"op":"arrow","in":"f1","from":[x,y],"to":[x,y],"color":"pink"}
 {"op":"circle","in":"f1","id":"c1","cx":100,"cy":80,"rx":40,"ry":30,"color":"green"}  an ellipse
@@ -194,6 +195,21 @@ You already said "Hmm, okay." so start straight in.
 Reply ONLY as newline-delimited JSON, one object per line, no prose or fences:
 2 to 6 lines (up to 10 if you work an example step by step) like {{"say":"...","draw":[...]}} (say = 3 to 16 words, drawings begin when those words begin; keep the first line under 8 words so your voice can start quickly), {_bridge_rule(req.will_resume)}
 Answer directly and conversationally, at the student's level. Only say you'll get to something later if it is in an outline step that hasn't happened yet; otherwise answer it fully now, and a short worked example is fine. If it's off-topic, answer briefly and kindly. If the student spots a mistake on the board, say so plainly and write the corrected version beside it.
+Where it helps, make the answer concrete with one simple example (a small case from the lesson or from everyday life). If the example can be pictured, sketch it small on the board as you say it, building on what's already there when you can.
 Prefer pointing at what's already on the board (circle or underline, using an id from the list above). If you draw something new, declare a small figure with "place":"free" and draw inside it, or give text a place; the board puts it in empty space. Never clear the board.
 {STYLE}
 {OPS}"""
+
+
+def related_prompt(topic: str, level: str = "intermediate", plan: str = "") -> str:
+    """A small side request, separate from the lesson: what to learn before this topic and after it.
+    The page shows the answer as clickable topics. The lesson prompts above are not involved."""
+    plan_line = f"\nThe lesson's plan: {_j(plan)}" if plan else ""
+    return f"""A student is about to get a short lesson on {_j(topic)} at {level} level.{plan_line}
+
+List what would help them around this lesson, as JSON only (no prose, no code fences):
+{{"before":[{{"topic":"...","note":"..."}}],"next":[{{"topic":"...","note":"..."}}]}}
+- "before": up to 4 earlier topics this lesson relies on that a {level} student may not know yet (the plan's NEEDS is a good guide). Leave the list empty if there are none.
+- "next": up to 3 topics to learn after this one, including anything the lesson leaves out that a student would expect to learn about this topic.
+- "topic": a short name that works on its own as a lesson topic (like "Slope of a line"). "note": what it is, in at most 8 everyday words.
+- Don't repeat the lesson's own topic."""

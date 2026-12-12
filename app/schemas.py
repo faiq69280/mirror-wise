@@ -30,6 +30,13 @@ class LessonRequest(BaseModel):
     picture: Picture | None = None
 
 
+class RelatedRequest(BaseModel):
+    """For the "before this" and "next" topics shown beside a lesson."""
+    topic: str = Field(min_length=1, max_length=160)
+    level: Level = "intermediate"
+    plan: str = Field(default="", max_length=PLAN_LIMIT)
+
+
 class BoardItem(BaseModel):
     id: str = Field(max_length=40)
     kind: str = Field(max_length=20)

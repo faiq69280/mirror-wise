@@ -73,6 +73,10 @@ ol li{padding:3px 0;color:var(--mute)}
 ol li.now{color:var(--ink);font-weight:600}
 ol li.done{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--line)}
 .note{font-size:13px;color:var(--mute);margin:0}
+.related[hidden]{display:none}
+.related .chips{margin:0}
+.related .chips button{height:auto;min-height:36px;padding:6px 12px;text-align:left;line-height:1.3;color:var(--ink)}
+.related .chips small{display:block;color:var(--mute);font-size:12px;font-weight:400}
 footer{font-size:13px;color:var(--mute);margin-top:22px;max-width:80ch}
 </style>
 </head>
@@ -124,6 +128,14 @@ footer{font-size:13px;color:var(--mute);margin-top:22px;max-width:80ch}
       <div class="panel">
         <h2>Lesson outline</h2>
         <ol id="outline"><li>Appears when the lesson starts</li></ol>
+      </div>
+      <div class="panel related" id="beforePanel" hidden>
+        <h2>Before this</h2>
+        <div class="chips" id="beforeChips"></div>
+      </div>
+      <div class="panel related" id="nextPanel" hidden>
+        <h2>Next</h2>
+        <div class="chips" id="nextChips"></div>
       </div>
       <p class="note" id="voiceNote"></p>
     </aside>
@@ -245,8 +257,26 @@ function boxAsLine(o){
   return {...o,op:'line',points:from||[TL,TR,BR,BL],closed:!from,smooth:false};
 }
 
+/* a box standing on a side, at any angle ("on": the side's two end points). The board works out the
+   other corners, so Claude doesn't have to, and builds it outward: away from the drawing that side
+   belongs to (the triangle whose side it is, the ramp it rests on), else away from the figure's other
+   sketches, else upward. */
+function boxOnSide(o,f){
+  const s=ptsOf(o.on,true);if(s.length<2)return [];const [A,B]=s;
+  const dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy);if(L<4)return [];
+  const h=num(o.h,L,4,1000);let nx=-dy/L,ny=dx/L;
+  const at=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<10;
+  const side=pts=>pts.reduce((t,p)=>t+(p[0]-A[0])*nx+(p[1]-A[1])*ny,0);   /* + means the drawing is on the normal's side */
+  const drawn=(f&&f.sketch)||[];
+  const own=drawn.filter(q=>q.some(p=>at(p,A))&&q.some(p=>at(p,B)));
+  let t=side(own.flat());if(Math.abs(t)<1)t=side(drawn.flat());
+  if(Math.abs(t)<1)t=ny<0||(ny===0&&nx<0)?-1:1;   /* nothing to go by: build upward */
+  if(t>0){nx=-nx;ny=-ny}
+  return [A,B,[B[0]+nx*h,B[1]+ny*h],[A[0]+nx*h,A[1]+ny*h]];
+}
+
 function runOp(o){
-  if(!o||typeof o!=='object')return;if(o.op==='box')o=boxAsLine(o);if(o.op==='shape')o={...o,op:'line',closed:true};const c=col(o.color);
+  if(!o||typeof o!=='object')return;if(o.op==='box')o=Array.isArray(o.on)?{...o,op:'line',onSide:true,closed:true,smooth:false}:boxAsLine(o);if(o.op==='shape')o={...o,op:'line',closed:true};const c=col(o.color);
   switch(o.op){
   case 'figure':enqueue(()=>placeFigure(o));break;
   case 'write':{const text=String(o.text??'').slice(0,60);if(!text)return;
@@ -261,10 +291,10 @@ function runOp(o){
     enqueue(async()=>{const size=num(o.size,36,18,72),x=num(o.x,40,8,960),y=num(o.y,60,26,592);
       const b=await writeText(text,size,c,o.id,()=>({x,y}));if(b)reserve(o.id,{x:b.x,y:b.y,w:b.width,h:b.height})});break}
   case 'line':{
-    if(o.in){enqueue(async()=>{const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;const lp=ptsOf(o.points,true);if(lp.length<2)return;checkInside(f,o.in,lp);
+    if(o.in){enqueue(async()=>{const f=await figureFor(o);if(!f||f.skip||jobEpoch!==epoch)return;const lp=o.onSide?boxOnSide(o,f):ptsOf(o.points,true);if(lp.length<2)return;checkInside(f,o.in,lp);(f.sketch||(f.sketch=[])).push(lp);
       const p=lp.map(q=>toBoard(f,q)),closed=!!o.closed,dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
       await stroke(dense,c,num(o.width,4.2,2,9));reg(o.id,'sketch',bboxOf(p),o.label)});return}
-    const p=ptsOf(o.points);if(p.length<2)return;const closed=!!o.closed;const dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
+    const p=o.onSide?boxOnSide(o,null):ptsOf(o.points);if(p.length<2)return;const closed=!!o.closed;const dense=o.smooth&&p.length>2?spline(p,closed):handify(p,closed);
     enqueue(async()=>{await stroke(dense,c,num(o.width,4.2,2,9));const bb=bboxOf(p);reg(o.id,'sketch',bb,o.label);reserve(o.id,bb)});break}
   case 'arrow':{
     const draw=async(a,b)=>{const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),L=18;
@@ -367,6 +397,11 @@ let pendingDraw=[]; /* drawings from lines that had nothing to say, e.g. a clear
 
 function status(t,kind){$('#status').textContent=t;$('#dot').className='dot'+(kind?' '+kind:'')}
 function caption(t,who){$('#caption b').textContent=who||'Tutor';$('#capText').textContent=t}
+/* ---------- topics to learn before and after this lesson (a side request; the lesson itself doesn't change) ---------- */
+let relGen=0;
+function showRelated(id,list){const box=$('#'+id+'Chips');box.replaceChildren();for(const t of list||[]){const b=document.createElement('button');b.type='button';b.textContent=t.topic;if(t.note){const s=document.createElement('small');s.textContent=t.note;b.appendChild(s)}b.title=t.note||'';b.addEventListener('click',()=>{showPicture(null);$('#topic').value=t.topic;$('#topicErr').textContent='';teach(t.topic)});box.appendChild(b)}$('#'+id+'Panel').hidden=!box.children.length}
+function clearRelated(){relGen++;L.relAsked=false;showRelated('before',[]);showRelated('next',[])}
+async function loadRelated(){if(L.relAsked)return;L.relAsked=true;const g=relGen,r=await tutorApi.related({topic:L.topic,level:L.level||'intermediate',plan:(L.plan||'').slice(0,6000)});if(g!==relGen)return;showRelated('before',r.before);showRelated('next',r.next)}
 function renderOutline(){const ol=$('#outline');ol.replaceChildren();const cur=L.spoken>=0?L.chunks[L.spoken].step:-1;L.outline.forEach((s,i)=>{const li=document.createElement('li');li.textContent=s;if(i===cur)li.className='now';else if(i<cur)li.className='done';ol.appendChild(li)})}
 function ui(){const h=$('#hand');h.hidden=mode==='question';h.disabled=!['lecture','answer','done'].includes(mode);h.textContent=mode==='done'?'Ask a question':'Raise hand';$('#askBox').hidden=mode!=='question'}
 function makeParser(on){let n=0;return(text,final)=>{const ls=String(text||'').split('\n'),up=final?ls.length:ls.length-1;for(let i=n;i<up;i++){const s=ls[i].trim();if(!s.startsWith('{'))continue;try{on(JSON.parse(s))}catch(e){}}n=Math.max(n,up)}}
@@ -388,15 +423,15 @@ function finish(){mode='done';status('Lesson complete. Ask anything, or pick a n
 async function teach(topic){
   audioUnlock();if(ctl)ctl.abort();if(actl)actl.abort();hush();forgetLessonAudio();V.started.clear();wipeBoard();
   Object.assign(L,{topic,level:(document.querySelector('input[name=level]:checked')||{}).value||'intermediate',picture:PIC.cur?{media_type:PIC.cur.media_type,data:PIC.cur.data}:null,outline:[],chunks:[],done:false,fed:0,spoken:-1,resumeAt:0});pendingDraw=[];
-  mode='writing';ui();status('Planning the lesson…','wait');caption('Let me think about how to explain this…');$('#outline').replaceChildren();
+  clearRelated();mode='writing';ui();status('Planning the lesson…','wait');caption('Let me think about how to explain this…');$('#outline').replaceChildren();
   const myCtl=ctl=new AbortController();
   const parse=makeParser(o=>{
     if(myCtl!==ctl)return;
-    if(Array.isArray(o.outline)){L.outline=o.outline.slice(0,6).map(s=>String(s).slice(0,60));L.plan=typeof o.plan==='string'?o.plan.slice(0,6000):'';renderOutline();return}
+    if(Array.isArray(o.outline)){L.outline=o.outline.slice(0,6).map(s=>String(s).slice(0,60));L.plan=typeof o.plan==='string'?o.plan.slice(0,6000):'';renderOutline();loadRelated();return}
     if(typeof o.say!=='string'||!o.say.trim()){if(Array.isArray(o.draw))pendingDraw.push(...o.draw.slice(0,10));return}
     const c=chunkOf(o,0);
     if(pendingDraw.length){c.draw=pendingDraw.concat(c.draw);pendingDraw=[]}
-    L.chunks.push(c);
+    L.chunks.push(c);if(!L.relAsked)loadRelated(); /* no readable plan line: ask with the topic alone */
     if(mode==='writing'){mode='lecture';ui();status('Teaching','live')}
     feed();
   });

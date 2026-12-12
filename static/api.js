@@ -4,6 +4,7 @@
 //   tutorApi.lesson(topic, { signal, onText, level, picture })   level: "beginner" | "intermediate";
 //     picture: { media_type, data (base64) } or null
 //   tutorApi.answer(context, { signal, onText })
+//   tutorApi.related({ topic, level, plan })   -> { before: [{topic, note}], next: [...] } (empty lists on any problem)
 //
 // Both stream: onText({ text }) is called with the WHOLE reply so far each time
 // more arrives, and the promise resolves with { text } at the end.
@@ -40,4 +41,10 @@ async function streamText(url, body, opts = {}) {
 window.tutorApi = {
   lesson: (topic, opts) => streamText("/api/lesson", { topic, level: opts && opts.level, picture: (opts && opts.picture) || null }, opts),
   answer: (context, opts) => streamText("/api/answer", context, opts),
+  related: async (body) => {
+    try {
+      const res = await fetch("/api/related", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return res.ok ? await res.json() : { before: [], next: [] };
+    } catch (e) { return { before: [], next: [] }; }
+  },
 };
